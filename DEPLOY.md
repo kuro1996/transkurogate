@@ -1,9 +1,9 @@
-# DEPLOY.md — AttestGate (BSC) + verifikasi BscScan
+# DEPLOY.md — TransKuroGate (BSC) + verifikasi BscScan
 
 > PANDUAN SAJA — jangan jalankan langkah deploy sebelum Bos top-up gas dan
 > memberi konfirmasi. Tidak ada transaksi yang dieksekusi saat menulis file ini.
-> Kontrak + test: `attestgate/` (repo ini). Frontend: `attestgate-web/`
-> (https://kuro1996.github.io/attestgate-web/).
+> Kontrak + test: `transkurogate/` (repo ini). Frontend: `transkurogate-web/`
+> (https://kuro1996.github.io/transkurogate-web/).
 
 ## 0. Yang sudah terverifikasi (BSC RPC bsc-dataseed)
 
@@ -26,8 +26,8 @@ mint). Jangan pernah menebak tokenId orang lain. Fungsi skill dan reputasi
 ## 1. Angka gas (diukur 28 Nov 2026, bukan tebakan)
 
 Diukur dengan Foundry 1.10.0, solc 0.8.28, optimizer 200 runs,
-`forge test` — `attestgate/test/AttestGate.t.sol` (49 test) +
-`test/AttestGatePassport.t.sol` (78 test), semua lolos (127 total):
+`forge test` — `transkurogate/test/TransKuroGate.t.sol` (49 test) +
+`test/TransKuroGatePassport.t.sol` (78 test), semua lolos (127 total):
 
 | Operasi | Gas | BNB @ 0.05 gwei | BNB @ 0.124 gwei (baw medium) |
 |---|---|---|---|
@@ -78,8 +78,8 @@ cd ~/workspace/agent-id-hackathon/agentgate
 forge build
 PYTHONPATH=/home/hatch/.local/lib/python3.12/site-packages \
   python3 prepare_deploy_calldata.py   # catat inputData + alamat prediksi
-# Alamat prediksi: 0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75
-# (salt "AttestGate-v2"; alamat v1 0x2da5…362a23 SUDAH TIDAK BERLAKU)
+# Alamat prediksi: 0x687f19f39d179630f87a8e5d85cf676b60bf5d84
+# (salt "TransKuroGate-v2"; alamat v1 0x2da5…362a23 SUDAH TIDAK BERLAKU)
 
 # Preview BARU (wajib — preview 19 Nov adalah bytecode lama):
 baw contract-call preview --binanceChainId 56 --from 0x921012ec43EC5d103E05117AdB7B0911d360F7B3 \
@@ -111,7 +111,7 @@ Verifikasi manual bila otomatis gagal (di BscScan → Contract → Verify):
 
 ## 4. Setelah deploy — sambungkan frontend
 
-Frontend di GitHub Pages (repo `kuro1996/attestgate-web`, branch `gh-pages`).
+Frontend di GitHub Pages (repo `kuro1996/transkurogate-web`, branch `gh-pages`).
 Set environment variables, lalu rebuild + redeploy:
 
 ```
@@ -172,10 +172,10 @@ python3 export_skills.py   # tulis ulang skills.json, lalu rebuild + redeploy
 
 ## 6. Isian formulir submit hackathon (disiapkan, BUKAN disubmit di sini)
 
-- Nama proyek: AttestGate — JANGAN pakai "Binance"/"BNB" di nama
+- Nama proyek: TransKuroGate — JANGAN pakai "Binance"/"BNB" di nama
   proyek/domain (red line).
-- Website: https://kuro1996.github.io/attestgate-web/
-- Alamat kontrak: alamat AttestGate hasil langkah 3 (BSC, terverifikasi).
+- Website: https://kuro1996.github.io/transkurogate-web/
+- Alamat kontrak: alamat TransKuroGate hasil langkah 3 (BSC, terverifikasi).
 - Deskripsi pemakaian Agent ID: reputasi on-chain — hanya pemegang Agent ID
   yang bisa meng-attestasi (SAFE/HOLD/BLOCK + evidence hash + tag skill);
   skor 0–1000 dihitung on-chain, dibobot reputasi attestor, decay 0,5%/hari,

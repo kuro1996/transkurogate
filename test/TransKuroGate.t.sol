@@ -2,10 +2,10 @@
 pragma solidity ^0.8.20;
 
 import "forge-std/Test.sol";
-import "../src/AttestGate.sol";
+import "../src/TransKuroGate.sol";
 
 /// @notice Minimal ERC-721 stand-in for the SPACE ID Agent ID contract.
-///         Only ownerOf / balanceOf are needed by AttestGate.
+///         Only ownerOf / balanceOf are needed by TransKuroGate.
 contract MockAgentId {
     mapping(uint256 => address) private _owners;
     mapping(address => uint256) private _balances;
@@ -27,8 +27,8 @@ contract MockAgentId {
     }
 }
 
-contract AttestGateTest is Test {
-    AttestGate gate;
+contract TransKuroGateTest is Test {
+    TransKuroGate gate;
     MockAgentId agentId;
 
     address creator = address(0xC0E1);
@@ -68,7 +68,7 @@ contract AttestGateTest is Test {
 
     function setUp() public {
         agentId = new MockAgentId();
-        gate = new AttestGate(address(agentId));
+        gate = new TransKuroGate(address(agentId));
         agentId.mint(alice, 1);
         agentId.mint(bob, 2);
         agentId.mint(carol, 3);
@@ -80,8 +80,8 @@ contract AttestGateTest is Test {
     // ---- constructor ----
 
     function test_constructorRevertsOnZeroAgentId() public {
-        vm.expectRevert(AttestGate.InvalidAgentId.selector);
-        new AttestGate(address(0));
+        vm.expectRevert(TransKuroGate.InvalidAgentId.selector);
+        new TransKuroGate(address(0));
     }
 
     function test_agentIdPinned() public view {
@@ -96,7 +96,7 @@ contract AttestGateTest is Test {
         emit MintCreated(MINT_ID, creator, MINT_CONTRACT, 5);
         gate.createMint(MINT_ID, MINT_CONTRACT, 5);
 
-        AttestGate.Mint memory m = gate.getMint(MINT_ID);
+        TransKuroGate.Mint memory m = gate.getMint(MINT_ID);
         assertEq(m.creator, creator);
         assertEq(m.mintContract, MINT_CONTRACT);
         assertEq(m.maxClaims, 5);
@@ -106,23 +106,23 @@ contract AttestGateTest is Test {
     }
 
     function test_createMintRevertsZeroMintId() public {
-        vm.expectRevert(AttestGate.InvalidMintId.selector);
+        vm.expectRevert(TransKuroGate.InvalidMintId.selector);
         gate.createMint(bytes32(0), MINT_CONTRACT, 5);
     }
 
     function test_createMintRevertsZeroMintContract() public {
-        vm.expectRevert(AttestGate.InvalidMintContract.selector);
+        vm.expectRevert(TransKuroGate.InvalidMintContract.selector);
         gate.createMint(MINT_ID, address(0), 5);
     }
 
     function test_createMintRevertsZeroMaxClaims() public {
-        vm.expectRevert(AttestGate.InvalidMaxClaims.selector);
+        vm.expectRevert(TransKuroGate.InvalidMaxClaims.selector);
         gate.createMint(MINT_ID, MINT_CONTRACT, 0);
     }
 
     function test_createMintRevertsDuplicate() public {
         gate.createMint(MINT_ID, MINT_CONTRACT, 5);
-        vm.expectRevert(AttestGate.MintExists.selector);
+        vm.expectRevert(TransKuroGate.MintExists.selector);
         gate.createMint(MINT_ID, MINT_CONTRACT, 5);
     }
 
@@ -147,21 +147,21 @@ contract AttestGateTest is Test {
 
     function test_claimRevertsMintNotFound() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.MintNotFound.selector);
+        vm.expectRevert(TransKuroGate.MintNotFound.selector);
         gate.claim(MINT_ID, 1);
     }
 
     function test_claimRevertsForNonHolder() public {
         _createMint(5);
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotTokenOwner.selector);
+        vm.expectRevert(TransKuroGate.NotTokenOwner.selector);
         gate.claim(MINT_ID, 1); // token 1 belongs to alice, not dave
     }
 
     function test_claimRevertsForNonexistentToken() public {
         _createMint(5);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.NotTokenOwner.selector);
+        vm.expectRevert(TransKuroGate.NotTokenOwner.selector);
         gate.claim(MINT_ID, 999); // no such token
     }
 
@@ -170,7 +170,7 @@ contract AttestGateTest is Test {
         vm.prank(alice);
         gate.claim(MINT_ID, 1);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.AlreadyClaimed.selector);
+        vm.expectRevert(TransKuroGate.AlreadyClaimed.selector);
         gate.claim(MINT_ID, 1);
     }
 
@@ -182,7 +182,7 @@ contract AttestGateTest is Test {
         // AlreadyClaimed — the check order matters (boundary: exactly
         // maxClaims claims are possible, never maxClaims + 1).
         vm.prank(bob);
-        vm.expectRevert(AttestGate.QuotaExhausted.selector);
+        vm.expectRevert(TransKuroGate.QuotaExhausted.selector);
         gate.claim(MINT_ID, 2);
     }
 
@@ -194,7 +194,7 @@ contract AttestGateTest is Test {
         gate.claim(MINT_ID, 2);
         assertEq(gate.claimsOf(MINT_ID), 2);
         vm.prank(carol);
-        vm.expectRevert(AttestGate.QuotaExhausted.selector);
+        vm.expectRevert(TransKuroGate.QuotaExhausted.selector);
         gate.claim(MINT_ID, 3);
     }
 
@@ -234,7 +234,7 @@ contract AttestGateTest is Test {
 
     function test_registerSkillRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.registerSkill(SKILL);
     }
 
@@ -242,19 +242,19 @@ contract AttestGateTest is Test {
         vm.prank(alice);
         gate.registerSkill(SKILL);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SkillAlreadyRegistered.selector);
+        vm.expectRevert(TransKuroGate.SkillAlreadyRegistered.selector);
         gate.registerSkill(SKILL);
     }
 
     function test_registerSkillRevertsEmptySlug() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidSkillSlug.selector);
+        vm.expectRevert(TransKuroGate.InvalidSkillSlug.selector);
         gate.registerSkill("");
     }
 
     function test_registerSkillRevertsLongSlug() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidSkillSlug.selector);
+        vm.expectRevert(TransKuroGate.InvalidSkillSlug.selector);
         gate.registerSkill(
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" // 65 bytes
         );
@@ -284,26 +284,26 @@ contract AttestGateTest is Test {
     function test_attestSkillRevertsForNonHolder() public {
         _aliceRegistersSkill();
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.attestSkill(alice, SKILL);
     }
 
     function test_attestSkillRevertsSelfAttestation() public {
         _aliceRegistersSkill();
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SelfAttestation.selector);
+        vm.expectRevert(TransKuroGate.SelfAttestation.selector);
         gate.attestSkill(alice, SKILL);
     }
 
     function test_attestSkillRevertsZeroAgent() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.InvalidAgent.selector);
+        vm.expectRevert(TransKuroGate.InvalidAgent.selector);
         gate.attestSkill(address(0), SKILL);
     }
 
     function test_attestSkillRevertsSkillNotRegistered() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.SkillNotRegistered.selector);
+        vm.expectRevert(TransKuroGate.SkillNotRegistered.selector);
         gate.attestSkill(alice, SKILL);
     }
 
@@ -312,7 +312,7 @@ contract AttestGateTest is Test {
         vm.prank(bob);
         gate.attestSkill(alice, SKILL);
         vm.prank(bob);
-        vm.expectRevert(AttestGate.AlreadyAttested.selector);
+        vm.expectRevert(TransKuroGate.AlreadyAttested.selector);
         gate.attestSkill(alice, SKILL);
     }
 
@@ -338,7 +338,7 @@ contract AttestGateTest is Test {
         assertEq(gate.scoreOf(alice), 625);
         assertEq(gate.attestationCountOf(alice), 1);
         assertEq(gate.totalReputationAttestations(), 1);
-        AttestGate.Attestation memory a = gate.getAttestation(bob, alice);
+        TransKuroGate.Attestation memory a = gate.getAttestation(bob, alice);
         assertEq(a.verdict, 1);
         assertEq(a.weight, 100);
         assertEq(a.evidenceHash, bytes32(uint256(0xE1)));
@@ -388,34 +388,34 @@ contract AttestGateTest is Test {
 
     function test_attestRevertsForNonHolderAttestor() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.attest(alice, 1, bytes32(0), "");
     }
 
     function test_attestRevertsForNonHolderSubject() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.attest(dave, 1, bytes32(0), ""); // dave holds no Agent ID
     }
 
     function test_attestRevertsSelfAttestation() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SelfAttestation.selector);
+        vm.expectRevert(TransKuroGate.SelfAttestation.selector);
         gate.attest(alice, 1, bytes32(0), "");
     }
 
     function test_attestRevertsZeroSubject() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.InvalidAgent.selector);
+        vm.expectRevert(TransKuroGate.InvalidAgent.selector);
         gate.attest(address(0), 1, bytes32(0), "");
     }
 
     function test_attestRevertsInvalidVerdict() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.InvalidVerdict.selector);
+        vm.expectRevert(TransKuroGate.InvalidVerdict.selector);
         gate.attest(alice, 2, bytes32(0), "");
         vm.prank(bob);
-        vm.expectRevert(AttestGate.InvalidVerdict.selector);
+        vm.expectRevert(TransKuroGate.InvalidVerdict.selector);
         gate.attest(alice, -2, bytes32(0), "");
     }
 
@@ -425,7 +425,7 @@ contract AttestGateTest is Test {
         assertEq(gate.scoreOf(alice), 625);
 
         vm.prank(bob);
-        vm.expectRevert(AttestGate.AttestCooldown.selector);
+        vm.expectRevert(TransKuroGate.AttestCooldown.selector);
         gate.attest(alice, -1, bytes32(0), "");
 
         vm.warp(block.timestamp + 7 days + 1);
@@ -448,7 +448,7 @@ contract AttestGateTest is Test {
 
     function test_attestSkillTagRevertsUnregistered() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.SkillNotRegistered.selector);
+        vm.expectRevert(TransKuroGate.SkillNotRegistered.selector);
         gate.attest(alice, 1, bytes32(0), SKILL); // alice never registered it
     }
 
@@ -483,7 +483,7 @@ contract AttestGateTest is Test {
         // Bob's weight is now 100 + (750-500)/5 = 150.
         vm.prank(bob);
         gate.attest(frank, 1, bytes32(0), "");
-        AttestGate.Attestation memory a = gate.getAttestation(bob, frank);
+        TransKuroGate.Attestation memory a = gate.getAttestation(bob, frank);
         assertEq(a.weight, 150);
         // frank: 500 + 500*150/(150+300) = 666.
         assertEq(gate.scoreOf(frank), 666);
@@ -523,7 +523,7 @@ contract AttestGateTest is Test {
 
     function test_deployGas() public {
         uint256 before = gasleft();
-        new AttestGate(address(agentId));
+        new TransKuroGate(address(agentId));
         emit log_named_uint("deploy gas", before - gasleft());
     }
 

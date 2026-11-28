@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Regenerate the AttestGate deploy calldata for the baw factory path.
+"""Regenerate the TransKuroGate deploy calldata for the baw factory path.
 
 Reads the compiled creation bytecode (forge build first), appends the
 ABI-encoded constructor arg (Agent ID address), prepends the fixed salt,
 prints the full inputData for `baw contract-call preview/execute` and the
 predicted CREATE2 address.
 
-Salt is fixed: keccak256("AttestGate-v2"). Rebuilding with the same solc +
+Salt is fixed: keccak256("TransKuroGate-v2"). Rebuilding with the same solc +
 optimizer settings reproduces the same init code and the same address.
-NOTE: the old AttestGate-v1 salt / predicted address 0x2da5…362a23 are
+NOTE: the old AttestGate-v1 salt (nama lama sebelum rename 28 Nov 2026) /
+predicted address 0x2da5…362a23 are
 STALE since the Safety Passport extension changed the bytecode — this
 script is the source of truth for the new predicted address.
 """
@@ -22,12 +23,12 @@ from Crypto.Hash import keccak
 ROOT = Path(__file__).resolve().parent
 AGENT_ID = "60b9262456de011f7d15a54cdd8c48baaa8b022f"
 FACTORY = "4e59b44847b379578588920ca78fbf26c0b4956c"
-SALT = keccak.new(digest_bits=256, data=b"AttestGate-v2").hexdigest()
+SALT = keccak.new(digest_bits=256, data=b"TransKuroGate-v2").hexdigest()
 
 
 def main() -> None:
     r = subprocess.run(
-        ["forge", "inspect", "AttestGate", "bytecode"],
+        ["forge", "inspect", "TransKuroGate", "bytecode"],
         cwd=ROOT, capture_output=True, text=True,
     )
     if r.returncode != 0:

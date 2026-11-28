@@ -2,10 +2,10 @@
 pragma solidity ^0.8.20;
 
 import "forge-std/Test.sol";
-import "../src/AttestGate.sol";
+import "../src/TransKuroGate.sol";
 
 /// @notice Minimal ERC-721 stand-in for the SPACE ID Agent ID contract
-///         (same pattern as AttestGate.t.sol; test files cannot share it).
+///         (same pattern as TransKuroGate.t.sol; test files cannot share it).
 contract MockAgentIdPassport {
     mapping(uint256 => address) private _owners;
     mapping(address => uint256) private _balances;
@@ -27,13 +27,13 @@ contract MockAgentIdPassport {
     }
 }
 
-/// @notice Tests for the AttestGate Safety Passport (Phase 1, 11 layers):
+/// @notice Tests for the TransKuroGate Safety Passport (Phase 1, 11 layers):
 ///         Spend Governor, Liveness, Validation, Memory Integrity,
 ///         Scoped Keys, Version Accountability, PQ record, Safety Score
-///         and canTrust. The 49 v1 tests in AttestGate.t.sol are untouched
+///         and canTrust. The 49 v1 tests in TransKuroGate.t.sol are untouched
 ///         and must stay green alongside these.
-contract AttestGatePassportTest is Test {
-    AttestGate gate;
+contract TransKuroGatePassportTest is Test {
+    TransKuroGate gate;
     MockAgentIdPassport agentId;
 
     address alice = address(0xA11CE);
@@ -109,7 +109,7 @@ contract AttestGatePassportTest is Test {
 
     function setUp() public {
         agentId = new MockAgentIdPassport();
-        gate = new AttestGate(address(agentId));
+        gate = new TransKuroGate(address(agentId));
         agentId.mint(alice, 1);
         agentId.mint(bob, 2);
         agentId.mint(carol, 3);
@@ -201,16 +201,16 @@ contract AttestGatePassportTest is Test {
 
     function test_governorSetPolicyRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.setSpendPolicy(1 ether, 10 ether, 5 ether);
     }
 
     function test_governorSetPolicyRevertsInvalidCap() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidCap.selector);
+        vm.expectRevert(TransKuroGate.InvalidCap.selector);
         gate.setSpendPolicy(2 ether, 1 ether, 1 ether); // perTx > daily
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidCap.selector);
+        vm.expectRevert(TransKuroGate.InvalidCap.selector);
         gate.setSpendPolicy(1 ether, 1 ether, 2 ether); // hourly > daily
     }
 
@@ -219,7 +219,7 @@ contract AttestGatePassportTest is Test {
         gate.setSpendPolicy(0, 0, 0);
         _aliceDeposit(1 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SpendCapExceeded.selector);
+        vm.expectRevert(TransKuroGate.SpendCapExceeded.selector);
         gate.spend(bob, 0.1 ether);
     }
 
@@ -234,7 +234,7 @@ contract AttestGatePassportTest is Test {
 
     function test_governorDepositRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.deposit{value: 1 ether}();
     }
 
@@ -259,7 +259,7 @@ contract AttestGatePassportTest is Test {
         _alicePolicy();
         _aliceDeposit(10 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SpendCapExceeded.selector);
+        vm.expectRevert(TransKuroGate.SpendCapExceeded.selector);
         gate.spend(bob, 1.0001 ether);
     }
 
@@ -270,7 +270,7 @@ contract AttestGatePassportTest is Test {
         vm.prank(alice);
         gate.spend(bob, 0.6 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SpendCapExceeded.selector);
+        vm.expectRevert(TransKuroGate.SpendCapExceeded.selector);
         gate.spend(bob, 0.5 ether); // 0.6 + 0.5 > 1 daily
     }
 
@@ -281,19 +281,19 @@ contract AttestGatePassportTest is Test {
         vm.prank(alice);
         gate.spend(bob, 0.6 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SpendCapExceeded.selector);
+        vm.expectRevert(TransKuroGate.SpendCapExceeded.selector);
         gate.spend(bob, 0.5 ether); // 0.6 + 0.5 > 1 hourly
     }
 
     function test_governorSpendRevertsNoPolicy() public {
         vm.prank(bob); // bob holds an Agent ID but has no policy
-        vm.expectRevert(AttestGate.NoSpendPolicy.selector);
+        vm.expectRevert(TransKuroGate.NoSpendPolicy.selector);
         gate.spend(alice, 0.1 ether);
     }
 
     function test_governorSpendRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.spend(alice, 0.1 ether);
     }
 
@@ -301,7 +301,7 @@ contract AttestGatePassportTest is Test {
         _alicePolicy();
         _aliceDeposit(1 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.SpendCapExceeded.selector);
+        vm.expectRevert(TransKuroGate.SpendCapExceeded.selector);
         gate.spend(bob, 0);
     }
 
@@ -310,7 +310,7 @@ contract AttestGatePassportTest is Test {
         gate.setSpendPolicy(10 ether, 100 ether, 100 ether);
         _aliceDeposit(1 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InsufficientVaultBalance.selector);
+        vm.expectRevert(TransKuroGate.InsufficientVaultBalance.selector);
         gate.spend(bob, 2 ether);
     }
 
@@ -318,7 +318,7 @@ contract AttestGatePassportTest is Test {
         _alicePolicy();
         _aliceDeposit(1 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.RecipientNotAllowed.selector);
+        vm.expectRevert(TransKuroGate.RecipientNotAllowed.selector);
         gate.spend(address(0), 0.1 ether);
     }
 
@@ -331,7 +331,7 @@ contract AttestGatePassportTest is Test {
         assertFalse(gate.isRecipientAllowed(alice, carol));
 
         vm.prank(alice);
-        vm.expectRevert(AttestGate.RecipientNotAllowed.selector);
+        vm.expectRevert(TransKuroGate.RecipientNotAllowed.selector);
         gate.spend(carol, 0.1 ether);
 
         vm.prank(alice);
@@ -371,7 +371,7 @@ contract AttestGatePassportTest is Test {
         gate.setSpendPaused(true);
 
         vm.prank(alice);
-        vm.expectRevert(AttestGate.GovernorPaused.selector);
+        vm.expectRevert(TransKuroGate.GovernorPaused.selector);
         gate.spend(bob, 0.1 ether);
 
         vm.prank(alice);
@@ -382,7 +382,7 @@ contract AttestGatePassportTest is Test {
 
     function test_governorPauseRevertsWithoutPolicy() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.NoSpendPolicy.selector);
+        vm.expectRevert(TransKuroGate.NoSpendPolicy.selector);
         gate.setSpendPaused(true);
     }
 
@@ -399,7 +399,7 @@ contract AttestGatePassportTest is Test {
         assertGt(frozen, block.timestamp);
 
         vm.prank(alice);
-        vm.expectRevert(AttestGate.GovernorFrozenError.selector);
+        vm.expectRevert(TransKuroGate.GovernorFrozenError.selector);
         gate.spend(bob, 0.01 ether);
 
         // Next hour: unfrozen, counters reset.
@@ -425,10 +425,10 @@ contract AttestGatePassportTest is Test {
         _alicePolicy();
         _aliceDeposit(1 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InsufficientVaultBalance.selector);
+        vm.expectRevert(TransKuroGate.InsufficientVaultBalance.selector);
         gate.withdrawOwn(2 ether);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InsufficientVaultBalance.selector);
+        vm.expectRevert(TransKuroGate.InsufficientVaultBalance.selector);
         gate.withdrawOwn(0);
     }
 
@@ -471,7 +471,7 @@ contract AttestGatePassportTest is Test {
 
     function test_livenessHeartbeatRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.heartbeat(ENDPOINT);
     }
 
@@ -535,13 +535,13 @@ contract AttestGatePassportTest is Test {
 
     function test_validationRequestRevertsNonHolderSubject() public {
         vm.prank(bob);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.requestValidation(dave, REQ_HASH, "ipfs://r"); // dave: no Agent ID
     }
 
     function test_validationRequestRevertsNonHolderRequester() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.requestValidation(alice, REQ_HASH, "ipfs://r");
     }
 
@@ -549,7 +549,7 @@ contract AttestGatePassportTest is Test {
         vm.prank(bob);
         gate.requestValidation(alice, REQ_HASH, "ipfs://r");
         vm.prank(bob);
-        vm.expectRevert(AttestGate.ValidationRequestExists.selector);
+        vm.expectRevert(TransKuroGate.ValidationRequestExists.selector);
         gate.requestValidation(alice, REQ_HASH, "ipfs://r2");
     }
 
@@ -557,12 +557,12 @@ contract AttestGatePassportTest is Test {
         vm.prank(bob);
         gate.requestValidation(alice, REQ_HASH, "ipfs://r");
         vm.prank(carol);
-        vm.expectRevert(AttestGate.StakeMismatch.selector);
+        vm.expectRevert(TransKuroGate.StakeMismatch.selector);
         gate.respondValidation{value: 0.002 ether}(
             REQ_HASH, 90, bytes32(0), "ipfs://resp"
         );
         vm.prank(carol);
-        vm.expectRevert(AttestGate.StakeMismatch.selector);
+        vm.expectRevert(TransKuroGate.StakeMismatch.selector);
         gate.respondValidation{value: 0}(
             REQ_HASH, 90, bytes32(0), "ipfs://resp"
         );
@@ -572,7 +572,7 @@ contract AttestGatePassportTest is Test {
         vm.prank(bob);
         gate.requestValidation(alice, REQ_HASH, "ipfs://r");
         vm.prank(alice); // subject cannot validate itself
-        vm.expectRevert(AttestGate.SelfValidation.selector);
+        vm.expectRevert(TransKuroGate.SelfValidation.selector);
         gate.respondValidation{value: 0.001 ether}(
             REQ_HASH, 90, bytes32(0), "ipfs://resp"
         );
@@ -586,7 +586,7 @@ contract AttestGatePassportTest is Test {
             REQ_HASH, 90, bytes32(0), "ipfs://resp"
         );
         vm.prank(eve);
-        vm.expectRevert(AttestGate.AlreadyResponded.selector);
+        vm.expectRevert(TransKuroGate.AlreadyResponded.selector);
         gate.respondValidation{value: 0.001 ether}(
             REQ_HASH, 80, bytes32(0), "ipfs://resp2"
         );
@@ -596,7 +596,7 @@ contract AttestGatePassportTest is Test {
         vm.prank(bob);
         gate.requestValidation(alice, REQ_HASH, "ipfs://r");
         vm.prank(carol);
-        vm.expectRevert(AttestGate.InvalidValidationScore.selector);
+        vm.expectRevert(TransKuroGate.InvalidValidationScore.selector);
         gate.respondValidation{value: 0.001 ether}(
             REQ_HASH, 101, bytes32(0), "ipfs://resp"
         );
@@ -604,7 +604,7 @@ contract AttestGatePassportTest is Test {
 
     function test_validationRespondRevertsNotFound() public {
         vm.prank(carol);
-        vm.expectRevert(AttestGate.ValidationRequestNotFound.selector);
+        vm.expectRevert(TransKuroGate.ValidationRequestNotFound.selector);
         gate.respondValidation{value: 0.001 ether}(
             REQ_HASH, 90, bytes32(0), "ipfs://resp"
         );
@@ -619,7 +619,7 @@ contract AttestGatePassportTest is Test {
         );
 
         vm.prank(carol);
-        vm.expectRevert(AttestGate.StakeLocked.selector);
+        vm.expectRevert(TransKuroGate.StakeLocked.selector);
         gate.withdrawValidationStake(REQ_HASH);
 
         vm.warp(block.timestamp + 7 days + 1);
@@ -631,7 +631,7 @@ contract AttestGatePassportTest is Test {
         assertEq(carol.balance, balBefore + 0.001 ether);
 
         vm.prank(carol);
-        vm.expectRevert(AttestGate.AlreadyResponded.selector);
+        vm.expectRevert(TransKuroGate.AlreadyResponded.selector);
         gate.withdrawValidationStake(REQ_HASH);
     }
 
@@ -644,7 +644,7 @@ contract AttestGatePassportTest is Test {
         );
         vm.warp(block.timestamp + 8 days);
         vm.prank(eve); // eve is not the validator
-        vm.expectRevert(AttestGate.NotValidator.selector);
+        vm.expectRevert(TransKuroGate.NotValidator.selector);
         gate.withdrawValidationStake(REQ_HASH);
     }
 
@@ -696,13 +696,13 @@ contract AttestGatePassportTest is Test {
 
     function test_memoryAnchorRevertsInvalidTier() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidTrustTier.selector);
+        vm.expectRevert(TransKuroGate.InvalidTrustTier.selector);
         gate.anchorMemory(MEM_ROOT, 3, 0);
     }
 
     function test_memoryAnchorRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.anchorMemory(MEM_ROOT, 2, 0);
     }
 
@@ -724,7 +724,7 @@ contract AttestGatePassportTest is Test {
 
     function test_memoryQuarantineRevertsWithoutAnchor() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.NoMemoryAnchor.selector);
+        vm.expectRevert(TransKuroGate.NoMemoryAnchor.selector);
         gate.setMemoryQuarantined(true);
     }
 
@@ -757,7 +757,7 @@ contract AttestGatePassportTest is Test {
         gate.registerScopedKey(KEY_HASH, targets, selectors, 1 ether, 0);
 
         assertTrue(gate.isKeyActive(KEY_HASH));
-        AttestGate.ScopedKey memory k = gate.scopedKeyOf(KEY_HASH);
+        TransKuroGate.ScopedKey memory k = gate.scopedKeyOf(KEY_HASH);
         assertEq(k.owner, alice);
         assertEq(k.cap, 1 ether);
         assertEq(k.expiresAt, 0);
@@ -774,21 +774,21 @@ contract AttestGatePassportTest is Test {
         vm.prank(alice);
         gate.registerScopedKey(KEY_HASH, targets, selectors, 1 ether, 0);
         vm.prank(alice);
-        vm.expectRevert(AttestGate.KeyExists.selector);
+        vm.expectRevert(TransKuroGate.KeyExists.selector);
         gate.registerScopedKey(KEY_HASH, targets, selectors, 1 ether, 0);
     }
 
     function test_scopedKeyRegisterRevertsZeroHash() public {
         (address[] memory targets, bytes4[] memory selectors) = _keyArgs();
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidKeyHash.selector);
+        vm.expectRevert(TransKuroGate.InvalidKeyHash.selector);
         gate.registerScopedKey(bytes32(0), targets, selectors, 1 ether, 0);
     }
 
     function test_scopedKeyRegisterRevertsForNonHolder() public {
         (address[] memory targets, bytes4[] memory selectors) = _keyArgs();
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.registerScopedKey(KEY_HASH, targets, selectors, 1 ether, 0);
     }
 
@@ -810,13 +810,13 @@ contract AttestGatePassportTest is Test {
         vm.prank(alice);
         gate.registerScopedKey(KEY_HASH, targets, selectors, 1 ether, 0);
         vm.prank(bob);
-        vm.expectRevert(AttestGate.NotKeyOwner.selector);
+        vm.expectRevert(TransKuroGate.NotKeyOwner.selector);
         gate.revokeScopedKey(KEY_HASH);
     }
 
     function test_scopedKeyRevokeRevertsNotFound() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.KeyNotFound.selector);
+        vm.expectRevert(TransKuroGate.KeyNotFound.selector);
         gate.revokeScopedKey(KEY_HASH);
     }
 
@@ -912,13 +912,13 @@ contract AttestGatePassportTest is Test {
 
     function test_versionRevertsInvalidMajor() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidMajor.selector);
+        vm.expectRevert(TransKuroGate.InvalidMajor.selector);
         gate.logVersion(VER_V1, 0, "bad");
     }
 
     function test_versionRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.logVersion(VER_V1, 1, "v1");
     }
 
@@ -938,13 +938,13 @@ contract AttestGatePassportTest is Test {
 
     function test_pqBindRevertsZeroHash() public {
         vm.prank(alice);
-        vm.expectRevert(AttestGate.InvalidKeyHash.selector);
+        vm.expectRevert(TransKuroGate.InvalidKeyHash.selector);
         gate.bindPQKey(bytes32(0));
     }
 
     function test_pqBindRevertsForNonHolder() public {
         vm.prank(dave);
-        vm.expectRevert(AttestGate.NotAgentIdHolder.selector);
+        vm.expectRevert(TransKuroGate.NotAgentIdHolder.selector);
         gate.bindPQKey(keccak256("pq"));
     }
 

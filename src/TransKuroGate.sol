@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @title AttestGate — Agent Safety Passport for AI agents, bound to Agent ID
+/// @title TransKuroGate — Agent Safety Passport for AI agents, bound to Agent ID
 /// @notice One contract, one Safety Passport per Agent ID: 11 layers,
 ///         one 0-1000 Safety Score, one canTrust() pre-flight check.
 ///         Built for the Agent ID Hackathon (Binance Wallet + BNB Chain).
@@ -27,7 +27,7 @@ pragma solidity ^0.8.20;
 ///            records feedback but does not weight it by attestor quality
 ///            and its feedback is Sybil-paddable; EAS attests anything with
 ///            no scoring; EigenLayer needs capital; x402 pays but does not
-///            trust. AttestGate needs no stake, no escrow, no money — only
+///            trust. TransKuroGate needs no stake, no escrow, no money — only
 ///            a non-transferable identity.
 ///         4) Spend Governor: the agent publishes per-tx / daily / hourly
 ///            caps, a recipient allowlist and an emergency pause, and funds
@@ -112,7 +112,7 @@ interface IAgentId {
     function balanceOf(address owner) external view returns (uint256);
 }
 
-contract AttestGate {
+contract TransKuroGate {
     /// @notice SPACE ID Agent ID (ERC-721, non-transferable) on BSC.
     /// @dev Immutable, set once at deploy to the real Agent ID contract
     ///      0x60b9262456de011f7d15a54cdd8c48baaa8b022f (see Deploy.s.sol).

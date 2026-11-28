@@ -1,7 +1,7 @@
-# Deploy AttestGate LEWAT DOMPET AGENT — JALUR TERVERIFIKASI
+# Deploy TransKuroGate LEWAT DOMPET AGENT — JALUR TERVERIFIKASI
 
 Status: **JALUR ADA, preview bersih untuk bytecode LAMA** (dicek 2026-11-19
-~14:10 WIB, kontrak AgentGate lama). **Bytecode BARU (AttestGate v2 — Agent
+~14:10 WIB, kontrak AgentGate lama). **Bytecode BARU (TransKuroGate v2 — Agent
 Safety Passport, 11 lapis, 28 Nov 2026) BELUM di-preview — preview baru
 WAJIB dibuat saat execute.** Tidak butuh private key siapa pun. Yang masih
 kurang HANYA top-up gas + konfirmasi Bos untuk execute (Safety Rails:
@@ -19,18 +19,18 @@ lihat § Biaya gas.**
 - Factory `0x4e59b44847b379578588920cA78FbF26c0B4956C` — **terverifikasi ada di
   BSC** (eth_getCode mengembalikan bytecode proxy kanonis). Data yang dikirim
   = salt 32 byte + init code (tanpa function selector, sesuai spek proxy).
-- Salt tetap: `keccak256("AttestGate-v2")` =
-  `0xf9a9505480269aab8848f0aee1af64b2d59c6381f5e39e745df4c882cadbd2b7`.
+- Salt tetap: `keccak256("TransKuroGate-v2")` =
+  `0x504c3b28aa014494e2c091ea9a866fa95c28882c0a4ae4d15280bc01cf2cb374`.
   (Salt LAMA `keccak256("AttestGate-v1")` = `0xf30ac7f3…28c9c` TIDAK berlaku
   lagi — bytecode berubah oleh lapisan Safety Passport.)
-- Init code = creation bytecode AttestGate + arg konstruktor (alamat Agent ID
+- Init code = creation bytecode TransKuroGate + arg konstruktor (alamat Agent ID
   `0x60b9262456de011f7d15a54cdd8c48baaa8b022f`, ABI-encoded). Regenerasi:
   `python3 prepare_deploy_calldata.py` (di folder ini; butuh `forge build`
   dulu). Script ini mencetak `inputData` lengkap + alamat prediksi.
-- **Alamat kontrak prediksi (CREATE2): `0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75`**
-  — dihitung 28 Nov 2026 dari factory + salt v2 + keccak(initCode) AttestGate
+- **Alamat kontrak prediksi (CREATE2): `0x687f19f39d179630f87a8e5d85cf676b60bf5d84`**
+  — dihitung 28 Nov 2026 dari factory + salt v2 + keccak(initCode) TransKuroGate
   v2 (init bytes 21.862). Alamat LAMA `0x2da541b975a73d2feb95284d6e61a3bb4e362a23`
-  adalah AttestGate v1 (reputasi saja) dan SUDAH TIDAK BERLAKU.
+  adalah AttestGate v1 (nama lama sebelum rename 28 Nov 2026, reputasi saja) dan SUDAH TIDAK BERLAKU.
   WAJIB dicocokkan dengan receipt setelah execute; bila build berubah
   (solc/optimizer), alamat berubah.
 
@@ -62,7 +62,7 @@ eth_gasPrice 0,05 gwei; baw low 0,0897 / medium 0,124 / high 0,308 gwei)
 3. Bos konfirmasi execute (Safety Rails) → `baw contract-call execute
    --requestId <id-baru> --json` → ambil `data.txHash`.
 4. Tunggu receipt 0x1 → baca alamat kontrak dari receipt → cocokkan dengan
-   alamat prediksi (`0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75`) → verifikasi
+   alamat prediksi (`0x687f19f39d179630f87a8e5d85cf676b60bf5d84`) → verifikasi
    source di BscScan (constructor arg = alamat Agent ID) → isi
    `NEXT_PUBLIC_ATTESTGATE_ADDRESS` + deploy block di frontend.
 5. M4: uji claim + attestasi + skor reputasi + paspor (governor, heartbeat,

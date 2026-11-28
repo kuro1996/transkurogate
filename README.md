@@ -1,4 +1,4 @@
-# AttestGate — Agent Safety Passport for AI agents, bound to Agent ID
+# TransKuroGate — Agent Safety Passport for AI agents, bound to Agent ID
 
 WO-12 Agent ID Hackathon (Binance Wallet + BNB Chain, $60,000 USDC).
 Track: **Innovation**. Deadline submit: **9 Des 2026 15:00 WIB**.
@@ -7,7 +7,7 @@ allowlist into a reputation protocol — see `../reputation-research.md`).
 v2 (28 Nov 2026): the reputation protocol grew into the **Agent Safety
 Passport** — 11 layers, one 0–1000 Safety Score, one `canTrust()` call.
 ("SafeGate" was the working name for the passport; it collides with 20
-GitHub repos + a banking product, so everything stays under AttestGate.)
+GitHub repos + a banking product, so everything stays under TransKuroGate.)
 
 ## Ide dalam satu kalimat
 
@@ -21,7 +21,7 @@ menempel pada agen sungguhan, bukan NFT yang bisa diperjualbelikan.
 Kenapa ini belum ada: ERC-8004 mencatat feedback tapi tidak membobotnya dan
 feedback-nya bisa dipadatkan Sybil; EAS meng-attestasi apa saja tanpa skor;
 EigenLayer butuh modal; x402 membayar tapi tidak menilai kepercayaan.
-AttestGate mengisi slot itu — gratis untuk masuk, skor dihitung on-chain dan
+TransKuroGate mengisi slot itu — gratis untuk masuk, skor dihitung on-chain dan
 bisa dibaca kontrak lain. Riset + referensi lengkap:
 `../reputation-research.md`.
 
@@ -49,7 +49,7 @@ Liveness 100 + Validasi 100 + Memori 100 + Scoped Keys 100 + Versi 100.
 ## Tiga registry dalam satu kontrak (v1, tetap utuh)
 
 ```
-src/AttestGate.sol          # SATU kontrak, tanpa owner/pause/withdraw
+src/TransKuroGate.sol          # SATU kontrak, tanpa owner/pause/withdraw
   1) Mint allowlist         # createMint / claim — 1 klaim per Agent ID
                             # per mint, kuota keras on-chain
   2) Skill registry         # registerSkill / attestSkill — vouche hanya
@@ -73,20 +73,20 @@ Skor decay 0,5%/hari saat tidak aktif dan kembali penuh ke netral setelah
 ## Struktur
 
 ```
-attestgate/                 # kontrak (Foundry)
-  src/AttestGate.sol        # kontrak + views; tanpa owner/pause/withdraw
-  test/AttestGate.t.sol     # 49 test v1 + MockAgentId (fuzz kuota 256 run)
-  test/AttestGatePassport.t.sol  # 78 test paspor v2 (fuzz caps + skor)
+transkurogate/                 # kontrak (Foundry)
+  src/TransKuroGate.sol        # kontrak + views; tanpa owner/pause/withdraw
+  test/TransKuroGate.t.sol     # 49 test v1 + MockAgentId (fuzz kuota 256 run)
+  test/TransKuroGatePassport.t.sol  # 78 test paspor v2 (fuzz caps + skor)
   script/Deploy.s.sol       # skrip deploy (TIDAK dieksekusi)
   foundry.toml              # solc 0.8.28, optimizer 200 runs
   prepare_deploy_calldata.py# regenerasi calldata CREATE2 + alamat prediksi
-  deploy-calldata-v2.txt    # inputData lengkap v2 (salt AttestGate-v2)
+  deploy-calldata-v2.txt    # inputData lengkap v2 (salt TransKuroGate-v2)
   DEPLOY-VIA-AGENT.md       # jalur deploy lewat dompet agent (baw factory)
   DEPLOY.md                 # panduan deploy + verifikasi + uji end-to-end
-../attestgate-web/          # frontend (Next.js 15, App Router, viem)
+../transkurogate-web/          # frontend (Next.js 15, App Router, viem)
   app/page.tsx              # paspor: skor keamanan + lapis + canTrust
   app/skills/page.tsx       # katalog skill (cari + paginasi) + profil agen
-  lib/attestgate.ts         # read-only on-chain (eth_call, eth_getLogs)
+  lib/transkurogate.ts         # read-only on-chain (eth_call, eth_getLogs)
   lib/skills.ts             # baca + cari katalog (static import)
   data/skills.json          # 3.859 skill teknologi
   data/export_skills.py     # skrip ekspor katalog (jalankan ulang tiap batch)
@@ -106,7 +106,7 @@ attestgate/                 # kontrak (Foundry)
 
 ## Hasil test (Foundry 1.10.0, solc 0.8.28)
 
-`forge test` di `attestgate/`: **127/127 PASS** (49 v1 + 78 paspor v2,
+`forge test` di `transkurogate/`: **127/127 PASS** (49 v1 + 78 paspor v2,
 termasuk 3 fuzz). Runtime kontrak 21.631 byte < batas EIP-170 24.576 byte.
 Fuzz membuktikan klaim sukses selalu tepat = maxClaims (tidak pernah lebih)
 dan spend tidak pernah melampaui cap.
@@ -132,13 +132,13 @@ dan spend tidak pernah melampaui cap.
 ## Deploy (menunggu top-up gas Bos)
 
 - Jalur: factory CREATE2 `0x4e59b44847b379578588920cA78FbF26c0B4956C`,
-  salt `keccak256("AttestGate-v2")` — lihat `DEPLOY-VIA-AGENT.md`.
-- **Alamat prediksi: `0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75`**
+  salt `keccak256("TransKuroGate-v2")` — lihat `DEPLOY-VIA-AGENT.md`.
+- **Alamat prediksi: `0x687f19f39d179630f87a8e5d85cf676b60bf5d84`**
   (init bytes 21.862; alamat v1 `0x2da5…362a23` SUDAH TIDAK BERLAKU).
 - Via factory ~4,9 jt gas ≈ 0,000245 BNB @ 0,05 gwei / ~0,000607 BNB @
   0,124 gwei (baw medium). **Top-up disarankan ~0,0008 BNB** (deploy +
   tx uji; ~0,001 BNB untuk margin). Angka lama ~0,0003 BNB SUDAH TIDAK
   CUKUP untuk deploy v2.
-- Frontend: https://kuro1996.github.io/attestgate-web/ (GitHub Pages, gratis).
+- Frontend: https://kuro1996.github.io/transkurogate-web/ (GitHub Pages, gratis).
 - Submit formulir dilakukan Bos (tombol "Submit Project Now" di pengumuman
   resmi). Deadline **9 Des 2026 15:00 WIB**.
