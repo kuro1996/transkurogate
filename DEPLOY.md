@@ -73,7 +73,7 @@ Tidak butuh private key siapa pun. Detail lengkap + bukti preview lama di
 
 ```bash
 export PATH="$HOME/.foundry/bin:$PATH"
-cd ~/workspace/agent-id-hackathon/agentgate
+cd ~/workspace/agent-id-hackathon/transkurogate
 
 forge build
 PYTHONPATH=/home/hatch/.local/lib/python3.12/site-packages \
@@ -127,7 +127,7 @@ pra-deploy — tapi cek Agent ID dan pencarian katalog skill sudah jalan penuh.
 Perbarui katalog bila ada batch skill baru:
 
 ```bash
-cd ~/workspace/agent-id-hackathon/agentgate-web/data
+cd ~/workspace/agent-id-hackathon/transkurogate-web/data
 python3 export_skills.py   # tulis ulang skills.json, lalu rebuild + redeploy
 ```
 
