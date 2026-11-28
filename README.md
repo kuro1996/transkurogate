@@ -1,9 +1,13 @@
-# AttestGate — reputation protocol for AI agents, bound to Agent ID
+# AttestGate — Agent Safety Passport for AI agents, bound to Agent ID
 
 WO-12 Agent ID Hackathon (Binance Wallet + BNB Chain, $60,000 USDC).
-Track: **Innovation**. Deadline submit: **9 Dec 2026 15:00 WIB**.
+Track: **Innovation**. Deadline submit: **9 Des 2026 15:00 WIB**.
 Formerly "AgentGate" (renamed 28 Nov 2026 when the project evolved from an
 allowlist into a reputation protocol — see `../reputation-research.md`).
+v2 (28 Nov 2026): the reputation protocol grew into the **Agent Safety
+Passport** — 11 layers, one 0–1000 Safety Score, one `canTrust()` call.
+("SafeGate" was the working name for the passport; it collides with 20
+GitHub repos + a banking product, so everything stays under AttestGate.)
 
 ## Ide dalam satu kalimat
 
@@ -21,7 +25,28 @@ AttestGate mengisi slot itu — gratis untuk masuk, skor dihitung on-chain dan
 bisa dibaca kontrak lain. Riset + referensi lengkap:
 `../reputation-research.md`.
 
-## Tiga registry dalam satu kontrak
+## Agent Safety Passport — 11 lapis dalam satu kontrak
+
+Sebelum Agent A membayar Agent B, A cukup memanggil
+`canTrust(B, jumlah)` — jawabannya ya/tidak + alasannya. Satu panggilan,
+gambaran lengkap. Skor Keamanan 0–1000 = Reputasi 300 + Governor 200 +
+Liveness 100 + Validasi 100 + Memori 100 + Scoped Keys 100 + Versi 100.
+
+| # | Lapis | v2 |
+|---|---|---|
+| 1 | Reputation | SAFE/HOLD/BLOCK + bobot attestor + decay + diversity |
+| 2 | Spend Governor | vault + cap per-tx/harian/per-jam + allowlist + pause + circuit breaker 10 spend/jam |
+| 3 | Liveness | heartbeat; alive ≤30d, dormant 30–90d, dead >90d |
+| 4 | Evidence Ledger | Phase 2 (feedback butuh bukti bayar x402 / hash tugas) |
+| 5 | Threat Feed | Hook dicadangkan (slot + reason code); writer Phase 2 |
+| 6 | PQ Readiness | `bindPQKey` (record); enforcement cutoff Phase 3 |
+| 7 | Safety Score + `canTrust` | satu skor + satu panggilan pre-flight, threshold 700 |
+| 8 | Validation | stake-secured request/response (0,001 BNB bond, lock 7 hari); validasi gagal −100 |
+| 9 | Memory Integrity | anchor memory root + trust tier 0–2 + expiry + quarantine |
+| 10 | Scoped Keys | registry ERC-7579-style (hash kunci saja, revocable, expirable) |
+| 11 | Version Accountability | major bump → reputasi decay 25% + flag re-certify |
+
+## Tiga registry dalam satu kontrak (v1, tetap utuh)
 
 ```
 src/AttestGate.sol          # SATU kontrak, tanpa owner/pause/withdraw
@@ -32,6 +57,11 @@ src/AttestGate.sol          # SATU kontrak, tanpa owner/pause/withdraw
   3) Reputation             # attest(subject, verdict, evidenceHash, skill)
                             # scoreOf / scoreOfSkill / isTrusted /
                             # attestationCountOf / getAttestation
+  + Passport (v2)           # setSpendPolicy / deposit / spend /
+                            # heartbeat / requestValidation /
+                            # respondValidation / anchorMemory /
+                            # registerScopedKey / logVersion / bindPQKey /
+                            # safetyScoreOf / safetyBreakdownOf / canTrust
 ```
 
 Rumus skor: `500 + 500 × weightedSum ÷ (totalWeight + 300)` — anchor 300
@@ -45,14 +75,16 @@ Skor decay 0,5%/hari saat tidak aktif dan kembali penuh ke netral setelah
 ```
 attestgate/                 # kontrak (Foundry)
   src/AttestGate.sol        # kontrak + views; tanpa owner/pause/withdraw
-  test/AttestGate.t.sol     # 49 test + MockAgentId (fuzz kuota 256 run)
+  test/AttestGate.t.sol     # 49 test v1 + MockAgentId (fuzz kuota 256 run)
+  test/AttestGatePassport.t.sol  # 78 test paspor v2 (fuzz caps + skor)
   script/Deploy.s.sol       # skrip deploy (TIDAK dieksekusi)
   foundry.toml              # solc 0.8.28, optimizer 200 runs
   prepare_deploy_calldata.py# regenerasi calldata CREATE2 + alamat prediksi
+  deploy-calldata-v2.txt    # inputData lengkap v2 (salt AttestGate-v2)
   DEPLOY-VIA-AGENT.md       # jalur deploy lewat dompet agent (baw factory)
   DEPLOY.md                 # panduan deploy + verifikasi + uji end-to-end
 ../attestgate-web/          # frontend (Next.js 15, App Router, viem)
-  app/page.tsx              # skor reputasi + attest builder + cek Agent ID
+  app/page.tsx              # paspor: skor keamanan + lapis + canTrust
   app/skills/page.tsx       # katalog skill (cari + paginasi) + profil agen
   lib/attestgate.ts         # read-only on-chain (eth_call, eth_getLogs)
   lib/skills.ts             # baca + cari katalog (static import)
@@ -72,26 +104,41 @@ attestgate/                 # kontrak (Foundry)
   publik, fuzz kuota, gas; invariant "klaim per mint ≤ maxClaims"
   dibuktikan fuzz, bukan hanya unit test.
 
-## Hasil test (Foundry 1.9.0, solc 0.8.28)
+## Hasil test (Foundry 1.10.0, solc 0.8.28)
 
-`forge test` di `attestgate/`: **49/49 PASS** (48 unit + 1 fuzz, 256 run).
-Fuzz membuktikan klaim sukses selalu tepat = maxClaims (tidak pernah lebih).
+`forge test` di `attestgate/`: **127/127 PASS** (49 v1 + 78 paspor v2,
+termasuk 3 fuzz). Runtime kontrak 21.631 byte < batas EIP-170 24.576 byte.
+Fuzz membuktikan klaim sukses selalu tepat = maxClaims (tidak pernah lebih)
+dan spend tidak pernah melampaui cap.
 
 | Operasi | Gas (diukur 28 Nov 2026) |
 |---|---|
-| Deploy (creation) | 1.747.315 |
+| Deploy (creation) v2 | 4.771.834 |
 | `claim` | ~103.788 |
 | `attest` (reputasi, baru) | ~231.871 |
 | `attestSkill` | ~100.333 |
+| `setSpendPolicy` | ~39.697 |
+| `deposit` | ~58.218 |
+| `spend` | ~128.316 |
+| `heartbeat` | ~74.504 |
+| `requestValidation` | ~104.635 |
+| `respondValidation` | ~187.811 |
+| `anchorMemory` | ~101.944 |
+| `registerScopedKey` | ~237.896 |
+| `logVersion` | ~121.167 |
+| `bindPQKey` | ~52.046 |
+| `safetyScoreOf` / `canTrust` (view) | ~53.923 / ~68.079 |
 
 ## Deploy (menunggu top-up gas Bos)
 
 - Jalur: factory CREATE2 `0x4e59b44847b379578588920cA78FbF26c0B4956C`,
-  salt `keccak256("AttestGate-v1")` — lihat `DEPLOY-VIA-AGENT.md`.
-- **Alamat prediksi: `0x2da541b975a73d2feb95284d6e61a3bb4e362a23`**
-  (init bytes 7.873; alamat lama AgentGate `0x482e…2015a` SUDAH TIDAK BERLAKU).
-- Via factory ~1,85 jt gas ≈ 0,0000925 BNB @ 0,05 gwei / ~0,000229 BNB @
-  0,124 gwei (baw medium). **Top-up disarankan ~0,0003 BNB** (deploy + tx uji).
+  salt `keccak256("AttestGate-v2")` — lihat `DEPLOY-VIA-AGENT.md`.
+- **Alamat prediksi: `0xe18d42b10a0d4e46a6fd76f38b081de2c3211c75`**
+  (init bytes 21.862; alamat v1 `0x2da5…362a23` SUDAH TIDAK BERLAKU).
+- Via factory ~4,9 jt gas ≈ 0,000245 BNB @ 0,05 gwei / ~0,000607 BNB @
+  0,124 gwei (baw medium). **Top-up disarankan ~0,0008 BNB** (deploy +
+  tx uji; ~0,001 BNB untuk margin). Angka lama ~0,0003 BNB SUDAH TIDAK
+  CUKUP untuk deploy v2.
 - Frontend: https://kuro1996.github.io/attestgate-web/ (GitHub Pages, gratis).
 - Submit formulir dilakukan Bos (tombol "Submit Project Now" di pengumuman
   resmi). Deadline **9 Des 2026 15:00 WIB**.
