@@ -92,6 +92,20 @@ contract TransKuroGatePassportTest is Test {
         uint256 expiresAt
     );
     event MemoryQuarantined(address indexed agent, bool quarantined);
+    event MemoryGatewayRegistered(address indexed gateway);
+    event MemoryGatewayUnregistered(address indexed gateway);
+    event MemoryAnchoredByGateway(
+        address indexed agent,
+        address indexed gateway,
+        bytes32 memoryRoot,
+        uint8 trustTier,
+        uint256 expiresAt
+    );
+    event MemoryGatewayQuarantined(
+        address indexed agent,
+        address indexed gateway,
+        bool quarantined
+    );
     event ScopedKeyRegistered(
         address indexed agent,
         bytes32 indexed keyHash,
@@ -137,6 +151,23 @@ contract TransKuroGatePassportTest is Test {
         assertEq(gate.scoreOf(alice), 750);
     }
 
+    /// @dev Frank as a trusted memory gateway: 3 SAFE attestations
+    ///      (score >= 700, 3 attestors) then registerMemoryGateway.
+    ///      NOTE: the exact score depends on the attestors' own
+    ///      scores (a 750-scored attestor weighs 150), so assert
+    ///      isTrusted, not an exact number.
+    function _frankTrustedGateway() internal {
+        vm.prank(bob);
+        gate.attest(frank, 1, bytes32(0), "");
+        vm.prank(carol);
+        gate.attest(frank, 1, bytes32(0), "");
+        vm.prank(eve);
+        gate.attest(frank, 1, bytes32(0), "");
+        assertTrue(gate.isTrusted(frank));
+        vm.prank(frank);
+        gate.registerMemoryGateway();
+    }
+
     function _alicePolicy() internal {
         vm.prank(alice);
         gate.setSpendPolicy(1 ether, 10 ether, 5 ether);
@@ -170,8 +201,11 @@ contract TransKuroGatePassportTest is Test {
         vm.prank(alice);
         gate.heartbeat(ENDPOINT);
         _aliceValidated90();
-        vm.prank(alice);
-        gate.anchorMemory(MEM_ROOT, 2, 0);
+        // Tier-2 memory via a TRUSTED gateway (frank) = 100 pts.
+        // (Self-anchored tier-2 is only 50 pts — see test_memoryAnchorTier2.)
+        _frankTrustedGateway();
+        vm.prank(frank);
+        gate.anchorMemoryViaGateway(alice, MEM_ROOT, 2, 0);
         address[] memory targets = new address[](1);
         targets[0] = address(0xBEEF);
         bytes4[] memory selectors = new bytes4[](1);
@@ -190,13 +224,13 @@ contract TransKuroGatePassportTest is Test {
         emit SpendPolicySet(alice, 1 ether, 10 ether, 5 ether);
         gate.setSpendPolicy(1 ether, 10 ether, 5 ether);
 
-        (uint256 ptx, uint256 dcap, uint256 hcap, bool paused, bool exists) =
-            gate.spendPolicies(alice);
-        assertEq(ptx, 1 ether);
-        assertEq(dcap, 10 ether);
-        assertEq(hcap, 5 ether);
-        assertFalse(paused);
-        assertTrue(exists);
+        // Caps set, no allowlist -> governor component 120.
+        assertEq(gate.safetyScoreOf(alice), 150 + 120);
+        // A spend within the policy now succeeds.
+        _aliceDeposit(10 ether);
+        vm.prank(alice);
+        gate.spend(bob, 0.5 ether);
+        assertEq(gate.vaultBalanceOf(alice), 9.5 ether);
     }
 
     function test_governorSetPolicyRevertsForNonHolder() public {
@@ -229,7 +263,6 @@ contract TransKuroGatePassportTest is Test {
         emit Deposited(alice, 3 ether);
         gate.deposit{value: 3 ether}();
         assertEq(gate.vaultBalanceOf(alice), 3 ether);
-        assertEq(gate.vaultBalances(alice), 3 ether);
     }
 
     function test_governorDepositRevertsForNonHolder() public {
@@ -523,14 +556,8 @@ contract TransKuroGatePassportTest is Test {
         assertEq(score, 90);
         assertTrue(has);
         assertEq(gate.validationCountOf(alice), 1);
-        assertEq(gate.validationCount(alice), 1);
-        (address vValidator, uint8 vScore, bytes32 vRespHash, uint256 vAt, bool vWithdrawn) =
-            gate.validationResponses(REQ_HASH);
-        assertEq(vValidator, carol);
-        assertEq(vScore, 90);
-        assertEq(vRespHash, bytes32(uint256(0x9E5)));
-        assertFalse(vWithdrawn);
-        assertGt(vAt, 0);
+        // Validator / response hash / timestamp are asserted via the
+        // ValidationResponded event above (same fields).
     }
 
     function test_validationRequestRevertsNonHolderSubject() public {
@@ -680,7 +707,29 @@ contract TransKuroGatePassportTest is Test {
         assertEq(expiresAt, 0);
         assertEq(anchoredAt, block.timestamp);
         assertFalse(q);
-        // Memory component 100 -> total = 150 (rep) + 100 = 250.
+        // Self-anchored tier-2 = 50 pts (only a trusted gateway's
+        // tier-2 is 100) -> total = 150 (rep) + 50 = 200.
+        assertEq(gate.safetyScoreOf(alice), 200);
+    }
+
+    function test_memoryAnchorTier2ViaGateway() public {
+        _frankTrustedGateway();
+        vm.prank(frank);
+        vm.expectEmit(true, true, false, true);
+        emit MemoryAnchoredByGateway(alice, frank, MEM_ROOT, 2, 0);
+        gate.anchorMemoryViaGateway(alice, MEM_ROOT, 2, 0);
+
+        (bytes32 root, uint8 tier,,, bool q) = gate.memoryOf(alice);
+        assertEq(root, MEM_ROOT);
+        assertEq(tier, 2);
+        assertFalse(q);
+        (address gw, bool verified, bool gwq, bool active) =
+            gate.memoryGatewayOf(alice);
+        assertEq(gw, frank);
+        assertTrue(verified);
+        assertFalse(gwq);
+        assertTrue(active);
+        // Gateway tier-2 = 100 pts -> total = 150 + 100 = 250.
         assertEq(gate.safetyScoreOf(alice), 250);
     }
 
@@ -709,7 +758,7 @@ contract TransKuroGatePassportTest is Test {
     function test_memoryQuarantine() public {
         vm.prank(alice);
         gate.anchorMemory(MEM_ROOT, 2, 0);
-        assertEq(gate.safetyScoreOf(alice), 250);
+        assertEq(gate.safetyScoreOf(alice), 200); // self tier-2 = 50
 
         vm.prank(alice);
         vm.expectEmit(true, false, false, true);
@@ -719,7 +768,7 @@ contract TransKuroGatePassportTest is Test {
 
         vm.prank(alice);
         gate.setMemoryQuarantined(false);
-        assertEq(gate.safetyScoreOf(alice), 250); // restored
+        assertEq(gate.safetyScoreOf(alice), 200); // restored
     }
 
     function test_memoryQuarantineRevertsWithoutAnchor() public {
@@ -731,7 +780,7 @@ contract TransKuroGatePassportTest is Test {
     function test_memoryExpiry() public {
         vm.prank(alice);
         gate.anchorMemory(MEM_ROOT, 2, block.timestamp + 1 days);
-        assertEq(gate.safetyScoreOf(alice), 250);
+        assertEq(gate.safetyScoreOf(alice), 200); // self tier-2 = 50
         vm.warp(block.timestamp + 2 days);
         assertEq(gate.safetyScoreOf(alice), 150); // expired -> 0
     }
@@ -841,7 +890,6 @@ contract TransKuroGatePassportTest is Test {
         gate.logVersion(VER_V1, 1, "model v1.0");
 
         assertEq(gate.versionCountOf(alice), 1);
-        assertEq(gate.versionCounts(alice), 1);
         (bytes32 vh, uint8 major, uint256 loggedAt) = gate.currentVersionOf(alice);
         assertEq(vh, VER_V1);
         assertEq(major, 1);
@@ -1067,8 +1115,11 @@ contract TransKuroGatePassportTest is Test {
         gate.respondValidation{value: 0.001 ether}(
             REQ_HASH, 90, bytes32(0), "ipfs://resp"
         );
-        vm.prank(carol);
-        gate.anchorMemory(MEM_ROOT, 2, 0);
+        // Tier-2 memory via trusted gateway frank = 100 pts, so the
+        // total stays 725 and the failure reason is NO_GOVERNOR.
+        _frankTrustedGateway();
+        vm.prank(frank);
+        gate.anchorMemoryViaGateway(carol, MEM_ROOT, 2, 0);
         (address[] memory targets, bytes4[] memory selectors) = _keyArgs();
         vm.prank(carol);
         gate.registerScopedKey(KEY_HASH, targets, selectors, 1 ether, 0);

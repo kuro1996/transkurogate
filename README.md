@@ -106,35 +106,44 @@ transkurogate/                 # kontrak (Foundry)
 
 ## Hasil test (Foundry 1.10.0, solc 0.8.28)
 
-`forge test` di `transkurogate/`: **127/127 PASS** (49 v1 + 78 paspor v2,
-termasuk 3 fuzz). Runtime kontrak 21.631 byte < batas EIP-170 24.576 byte.
+`forge test` di `transkurogate/`: **167/167 PASS** (49 v1 + 79 paspor +
+39 Phase 2, termasuk 4 fuzz). Runtime kontrak 22.173 byte < batas EIP-170
+24.576 byte (build: solc 0.8.28, optimizer runs 1, via_ir).
 Fuzz membuktikan klaim sukses selalu tepat = maxClaims (tidak pernah lebih)
 dan spend tidak pernah melampaui cap.
 
 | Operasi | Gas (diukur 28 Nov 2026) |
 |---|---|
-| Deploy (creation) v2 | 4.771.834 |
-| `claim` | ~103.788 |
-| `attest` (reputasi, baru) | ~231.871 |
-| `attestSkill` | ~100.333 |
-| `setSpendPolicy` | ~39.697 |
-| `deposit` | ~58.218 |
-| `spend` | ~128.316 |
-| `heartbeat` | ~74.504 |
-| `requestValidation` | ~104.635 |
-| `respondValidation` | ~187.811 |
-| `anchorMemory` | ~101.944 |
-| `registerScopedKey` | ~237.896 |
-| `logVersion` | ~121.167 |
-| `bindPQKey` | ~52.046 |
-| `safetyScoreOf` / `canTrust` (view) | ~53.923 / ~68.079 |
+| Deploy (creation) v2 Phase 2 | 4.888.358 |
+| `claim` | ~102.663 |
+| `attest` (reputasi, baru) | ~224.169 |
+| `attestSkill` | ~102.297 |
+| `setSpendPolicy` | ~42.030 |
+| `deposit` | ~60.523 |
+| `spend` | ~129.537 |
+| `heartbeat` | ~75.449 |
+| `requestValidation` | ~105.226 |
+| `respondValidation` | ~187.561 |
+| `anchorMemory` | ~105.631 |
+| `registerScopedKey` | ~238.850 |
+| `logVersion` | ~123.202 |
+| `bindPQKey` | ~52.040 |
+| `safetyScoreOf` / `canTrust` (view) | ~54.836 / ~63.602 |
+| `anchorEvidence` (Phase 2) | ~298.525 |
+| `challengeEvidence` (Phase 2) | ~60.441 |
+| `resolveEvidenceChallenge` (Phase 2) | ~52.560 |
+| `flagThreat` (Phase 2) | ~134.247 |
+| `registerMemoryGateway` (Phase 2) | ~62.869 |
+| `anchorMemoryViaGateway` (Phase 2) | ~139.991 |
 
 ## Deploy (menunggu top-up gas Bos)
 
 - Jalur: factory CREATE2 `0x4e59b44847b379578588920cA78FbF26c0B4956C`,
   salt `keccak256("TransKuroGate-v2")` — lihat `DEPLOY-VIA-AGENT.md`.
-- **Alamat prediksi: `0x687f19f39d179630f87a8e5d85cf676b60bf5d84`**
-  (init bytes 21.862; alamat v1 `0x2da5…362a23` SUDAH TIDAK BERLAKU).
+- **Alamat prediksi: `0x87628219c201871c82cb27c8a04d99561d1cf036`**
+  (init bytes 22.408; alamat Phase 1 `0x687f…5d84` SUDAH TIDAK BERLAKU,
+  alamat v1 `0x2da5…362a23` juga sudah tidak berlaku; dihitung via
+  `prepare_deploy_calldata.py` + verifikasi `cast compute-address`).
 - Via factory ~4,9 jt gas ≈ 0,000245 BNB @ 0,05 gwei / ~0,000607 BNB @
   0,124 gwei (baw medium). **Top-up disarankan ~0,0008 BNB** (deploy +
   tx uji; ~0,001 BNB untuk margin). Angka lama ~0,0003 BNB SUDAH TIDAK

@@ -25,31 +25,38 @@ mint). Jangan pernah menebak tokenId orang lain. Fungsi skill dan reputasi
 
 ## 1. Angka gas (diukur 28 Nov 2026, bukan tebakan)
 
-Diukur dengan Foundry 1.10.0, solc 0.8.28, optimizer 200 runs,
+Diukur dengan Foundry 1.10.0, solc 0.8.28, optimizer runs 1, via_ir,
 `forge test` — `transkurogate/test/TransKuroGate.t.sol` (49 test) +
-`test/TransKuroGatePassport.t.sol` (78 test), semua lolos (127 total):
+`test/TransKuroGatePassport.t.sol` (79 test) +
+`test/TransKuroGatePhase2.t.sol` (39 test), semua lolos (167 total):
 
 | Operasi | Gas | BNB @ 0.05 gwei | BNB @ 0.124 gwei (baw medium) |
 |---|---|---|---|
-| Deploy (creation) v2 — Safety Passport | **4.771.834** | 0,000239 | 0,000592 |
+| Deploy (creation) v2 Phase 2 — Safety Passport | **4.888.358** | 0,000244 | 0,000607 |
 | Deploy via factory CREATE2 | ~4,9 jt | ~0,000245 | ~0,000607 |
-| `claim(mintId, tokenId)` | ~103.788 | 0,0000052 | 0,0000129 |
-| `attest` (reputasi) | ~231.871 | 0,0000116 | 0,0000288 |
-| `attestSkill` | ~100.333 | 0,0000050 | 0,0000124 |
-| `setSpendPolicy` | ~39.697 | 0,0000020 | 0,0000049 |
-| `deposit` | ~58.218 | 0,0000029 | 0,0000072 |
-| `spend` | ~128.316 | 0,0000064 | 0,0000159 |
-| `heartbeat` | ~74.504 | 0,0000037 | 0,0000092 |
-| `requestValidation` | ~104.635 | 0,0000052 | 0,0000130 |
-| `respondValidation` (+ stake 0,001 BNB) | ~187.811 | 0,0000094 | 0,0000233 |
-| `anchorMemory` | ~101.944 | 0,0000051 | 0,0000126 |
-| `registerScopedKey` | ~237.896 | 0,0000119 | 0,0000295 |
-| `logVersion` | ~121.167 | 0,0000061 | 0,0000150 |
-| `bindPQKey` | ~52.046 | 0,0000026 | 0,0000065 |
-| `safetyScoreOf` (view) | ~53.923 | — | — |
-| `canTrust` (view) | ~68.079 | — | — |
+| `claim(mintId, tokenId)` | ~102.663 | 0,0000051 | 0,0000127 |
+| `attest` (reputasi) | ~224.169 | 0,0000112 | 0,0000278 |
+| `attestSkill` | ~102.297 | 0,0000051 | 0,0000127 |
+| `setSpendPolicy` | ~42.030 | 0,0000021 | 0,0000052 |
+| `deposit` | ~60.523 | 0,0000030 | 0,0000075 |
+| `spend` | ~129.537 | 0,0000065 | 0,0000161 |
+| `heartbeat` | ~75.449 | 0,0000038 | 0,0000094 |
+| `requestValidation` | ~105.226 | 0,0000053 | 0,0000130 |
+| `respondValidation` (+ stake 0,001 BNB) | ~187.561 | 0,0000094 | 0,0000233 |
+| `anchorMemory` | ~105.631 | 0,0000053 | 0,0000131 |
+| `registerScopedKey` | ~238.850 | 0,0000119 | 0,0000296 |
+| `logVersion` | ~123.202 | 0,0000062 | 0,0000153 |
+| `bindPQKey` | ~52.040 | 0,0000026 | 0,0000065 |
+| `safetyScoreOf` (view) | ~54.836 | — | — |
+| `canTrust` (view) | ~63.602 | — | — |
+| `anchorEvidence` (Phase 2) | ~298.525 | 0,0000149 | 0,0000370 |
+| `challengeEvidence` (Phase 2) | ~60.441 | 0,0000030 | 0,0000075 |
+| `resolveEvidenceChallenge` (Phase 2) | ~52.560 | 0,0000026 | 0,0000065 |
+| `flagThreat` (Phase 2) | ~134.247 | 0,0000067 | 0,0000166 |
+| `registerMemoryGateway` (Phase 2) | ~62.869 | 0,0000031 | 0,0000078 |
+| `anchorMemoryViaGateway` (Phase 2) | ~139.991 | 0,0000070 | 0,0000174 |
 
-Runtime kontrak 21.631 byte < batas EIP-170 24.576 byte.
+Runtime kontrak 22.173 byte < batas EIP-170 24.576 byte (margin 2.403).
 
 **Top-up yang disarankan: ~0,0008 BNB** ke dompet deploy (deploy v2 +
 tx uji di harga gas sekarang) atau ~0,001 BNB untuk margin bila gas
@@ -61,8 +68,8 @@ di harga gas berapa pun.
 
 1. Bos top-up ~0,0008 BNB ke dompet agent `0x9210…f7b3` (deploy v2 +
    tx uji; ~0,001 BNB bila mau margin).
-2. `baw` login aktif (sesi kedaluwarsa ~27 Nov 22:37 WIB — Bos login ulang di
-   aplikasi Binance sebelum deploy).
+2. `baw` login aktif (28 Nov 09:13 WIB: LOGGED IN, sesi s/d ~30 Nov 09:13 WIB.
+   Bila deploy lewat 30 Nov, Bos login ulang di aplikasi Binance sebelum deploy).
 3. BscScan API key (gratis, dari akun BscScan Bos) untuk verifikasi.
 4. `forge` tersedia di `~/.foundry/bin` (Foundry 1.10.0).
 
@@ -78,8 +85,8 @@ cd ~/workspace/agent-id-hackathon/transkurogate
 forge build
 PYTHONPATH=/home/hatch/.local/lib/python3.12/site-packages \
   python3 prepare_deploy_calldata.py   # catat inputData + alamat prediksi
-# Alamat prediksi: 0x687f19f39d179630f87a8e5d85cf676b60bf5d84
-# (salt "TransKuroGate-v2"; alamat v1 0x2da5…362a23 SUDAH TIDAK BERLAKU)
+# Alamat prediksi: 0x87628219c201871c82cb27c8a04d99561d1cf036
+# (salt "TransKuroGate-v2"; alamat Phase 1 0x687f…5d84 SUDAH TIDAK BERLAKU)
 
 # Preview BARU (wajib — preview 19 Nov adalah bytecode lama):
 baw contract-call preview --binanceChainId 56 --from 0x921012ec43EC5d103E05117AdB7B0911d360F7B3 \
@@ -104,7 +111,7 @@ forge script script/Deploy.s.sol:Deploy \
 ```
 
 Verifikasi manual bila otomatis gagal (di BscScan → Contract → Verify):
-- Compiler: solc 0.8.28, optimizer ON, runs 200, license MIT.
+- Compiler: solc 0.8.28, optimizer ON, runs 1, via-IR ON, license MIT.
 - Constructor arg: alamat Agent ID `0x60b9262456de011f7d15a54cdd8c48baaa8b022f`
   (ABI-encoded, 32 byte). Alamat ini immutable di kontrak.
 - Hasil yang diharapkan: status "exact match" / centang hijau + source tampil.

@@ -42,16 +42,33 @@ pragma solidity ^0.8.20;
 ///            cuts the Safety Score by 100 flat.
 ///         7) Memory Integrity: on-chain anchor of the agent's memory
 ///            root with a trust tier and expiry; quarantined or
-///            unverified memory scores 0.
+///            unverified memory scores 0. Phase 2: a trusted-agent
+///            write gateway — only a registered gateway that is still
+///            trusted may anchor tier-2 "verified" memory (100 pts);
+///            a self-anchored tier-2 claim scores 50. The gateway that
+///            wrote an anchor may quarantine it; the subject may always
+///            quarantine their own.
 ///         8) Scoped Keys: ERC-7579-style registry of session-key scopes
 ///            (key hash only — the key itself never goes on-chain),
 ///            revocable, expirable.
 ///         9) Version Accountability: a version log; a major bump decays
 ///            reputation 25% toward neutral and sets a re-certify flag.
-///         10) Threat Feed: reserved hook (threatListed slot + canTrust
-///            reason code); the writer lands in Phase 2.
-///         11) PQ Readiness: post-quantum key binding record; cutoff
-///            enforcement is Phase 3.
+///         10) Threat Feed (Phase 2, FULL): only a trusted reporter
+///            (score >= 700 + >= 3 attestors) may flag an agent; flags
+///            auto-expire after 90 days, are challengeable by any Agent
+///            ID holder, and are resolved by a trusted third party —
+///            so one grudge cannot permanently nuke a score.
+///         11) PQ Readiness: post-quantum key binding record; after the
+///            on-chain cutoff (2028-01-01) an agent without a bound PQ
+///            key loses 50 points — a soft penalty, not a hard block:
+///            binding a key at any time restores the points.
+///         12) Evidence Ledger (Phase 2, FULL): work evidence anchored
+///            to a task hash (taskId, evidenceHash, outcome), weighted
+///            by the anchorer's own reputation and folded into the
+///            subject's reputation aggregate — feedback only counts
+///            when it is anchored to real work. Bad evidence is
+///            challengeable and removable by a trusted third party;
+///            at most 3 active evidences per (anchorer, subject).
 ///         The Safety Score (0-1000) aggregates all implemented layers:
 ///         Reputation 300 + Governor 200 + Liveness 100 + Validation 100
 ///         + Memory 100 + Scoped Keys 100 + Version 100, and canTrust()
@@ -166,6 +183,22 @@ contract TransKuroGate {
     uint256 public constant STAKE_LOCK = 7 days;
     /// @notice Major version bump decays reputation 25% toward neutral.
     uint256 public constant VERSION_MAJOR_DECAY_BPS = 2500;
+    /// @notice Evidence outcomes: 0 FAILED, 1 SUCCESS, 2 DISPUTED.
+    uint8 public constant EVIDENCE_FAILED = 0;
+    uint8 public constant EVIDENCE_SUCCESS = 1;
+    uint8 public constant EVIDENCE_DISPUTED = 2;
+    /// @notice Max active evidences one anchorer may hold about one subject.
+    ///         Bounds how far a single Agent ID can move one score with
+    ///         evidence (compare: attest() allows exactly 1 per pair).
+    uint256 public constant MAX_EVIDENCE_PER_PAIR = 3;
+    /// @notice Threat flags auto-expire after 90 days.
+    uint256 public constant THREAT_FLAG_TTL = 90 days;
+    /// @notice PQ cutoff: 2028-01-01 00:00:00 UTC. After this date an
+    ///         agent without a bound PQ key loses PQ_PENALTY points —
+    ///         a soft penalty, not a hard block: binding a key at any
+    ///         time restores the points.
+    uint256 public constant PQ_CUTOFF = 1830211200;
+    uint256 public constant PQ_PENALTY = 50;
     /// @notice canTrust() reason codes.
     uint8 public constant REASON_OK = 0;
     uint8 public constant REASON_SCORE_TOO_LOW = 1;
@@ -237,13 +270,51 @@ contract TransKuroGate {
 
     /// @notice Memory Integrity anchor: memory root + trust tier
     ///         (0 untrusted/quarantined, 1 unverified, 2 verified)
-    ///         + optional expiry (0 = no expiry).
+    ///         + optional expiry (0 = no expiry). Phase 2 adds the
+    ///         write gateway: `gateway` is the gateway that wrote this
+    ///         anchor (address(0) = self-anchored); `gatewayVerified`
+    ///         is true only for gateway-written anchors; the writing
+    ///         gateway may set `gatewayQuarantined`.
     struct MemoryAnchor {
         bytes32 memoryRoot;
         uint8 trustTier;
         uint256 expiresAt;
         uint256 anchoredAt;
         bool quarantined;
+        address gateway;
+        bool gatewayVerified;
+        bool gatewayQuarantined;
+    }
+
+    /// @notice One work-evidence record (Layer 4). `weight` is the
+    ///         anchorer's reputation weight at anchor time; `outcome`
+    ///         0 = failed, 1 = success, 2 = disputed. A challenged
+    ///         record keeps counting until a trusted resolver marks it
+    ///         `invalid` — the challenge itself is not a verdict.
+    struct Evidence {
+        address subject;
+        address anchorer;
+        bytes32 taskId;
+        bytes32 evidenceHash;
+        uint8 outcome;
+        uint256 weight;
+        address challenger;
+        bool challenged;
+        bool invalid;
+    }
+
+    /// @notice One threat flag (Layer 5). `reasonHash` = keccak of the
+    ///         human-readable reason (the full text lives in the
+    ///         ThreatFlagged event, like validation URIs). The flag
+    ///         auto-expires at `expiresAt`; a challenge is resolved by
+    ///         a trusted third party.
+    struct ThreatFlag {
+        address reporter;
+        bytes32 reasonHash;
+        uint256 flaggedAt;
+        uint256 expiresAt;
+        address challenger;
+        bool challenged;
     }
 
     /// @notice One scoped (session) key: owner, spend cap, expiry,
@@ -266,7 +337,7 @@ contract TransKuroGate {
 
     /// @notice mintId => Mint. mintId is chosen by the creator (e.g.
     ///         keccak256(project-name) or keccak256(mint-contract)).
-    mapping(bytes32 => Mint) public mints;
+    mapping(bytes32 => Mint) internal mints;
     /// @notice mintId => claimer => claimed.
     mapping(bytes32 => mapping(address => bool)) public hasClaimed;
     /// @notice agent => keccak256(skillSlug) => registered.
@@ -276,11 +347,11 @@ contract TransKuroGate {
     /// @notice agent => keccak256(skillSlug) => attestation count.
     mapping(address => mapping(bytes32 => uint256)) public attestationCount;
     /// @notice subject => general reputation aggregate.
-    mapping(address => Aggregate) public reputation;
+    mapping(address => Aggregate) internal reputation;
     /// @notice subject => keccak256(skillSlug) => skill-scoped aggregate.
-    mapping(address => mapping(bytes32 => Aggregate)) public skillReputation;
+    mapping(address => mapping(bytes32 => Aggregate)) internal skillReputation;
     /// @notice attester => subject => current attestation.
-    mapping(address => mapping(address => Attestation)) public attestations;
+    mapping(address => mapping(address => Attestation)) internal attestations;
 
     uint256 public totalMints;
     uint256 public totalClaims;
@@ -290,9 +361,9 @@ contract TransKuroGate {
 
     // ---- safety passport state ----
     /// @notice agent => Spend Governor policy.
-    mapping(address => SpendPolicy) public spendPolicies;
+    mapping(address => SpendPolicy) internal spendPolicies;
     /// @notice agent => governor vault balance (native BNB).
-    mapping(address => uint256) public vaultBalances;
+    mapping(address => uint256) internal vaultBalances;
     /// @notice agent => day (timestamp / 1 days) => spent that day.
     mapping(address => mapping(uint256 => uint256)) public spentToday;
     /// @notice agent => hour (timestamp / 1 hours) => spent that hour.
@@ -311,19 +382,19 @@ contract TransKuroGate {
     /// @notice agent => keccak of live endpoint URL (0 = none declared).
     mapping(address => bytes32) public endpointHash;
     /// @notice requestHash => validation request.
-    mapping(bytes32 => ValidationRequest) public validationRequests;
+    mapping(bytes32 => ValidationRequest) internal validationRequests;
     /// @notice requestHash => validation response.
-    mapping(bytes32 => ValidationResponse) public validationResponses;
+    mapping(bytes32 => ValidationResponse) internal validationResponses;
     /// @notice subject => latest validation score (0-100).
     mapping(address => uint256) public latestValidationScore;
     /// @notice subject => any validation received.
     mapping(address => bool) public hasValidation;
     /// @notice subject => number of validation responses received.
-    mapping(address => uint256) public validationCount;
+    mapping(address => uint256) internal validationCount;
     /// @notice agent => memory anchor.
-    mapping(address => MemoryAnchor) public memoryAnchors;
+    mapping(address => MemoryAnchor) internal memoryAnchors;
     /// @notice keyHash => scoped key record.
-    mapping(bytes32 => ScopedKey) public scopedKeys;
+    mapping(bytes32 => ScopedKey) internal scopedKeys;
     /// @notice keyHash => allowed target contracts.
     mapping(bytes32 => address[]) internal keyTargets;
     /// @notice keyHash => allowed function selectors.
@@ -331,17 +402,27 @@ contract TransKuroGate {
     /// @notice agent => registered scoped-key hashes.
     mapping(address => bytes32[]) internal agentKeys;
     /// @notice agent => current version.
-    mapping(address => VersionInfo) public versions;
+    mapping(address => VersionInfo) internal versions;
     /// @notice agent => number of versions logged.
-    mapping(address => uint256) public versionCounts;
+    mapping(address => uint256) internal versionCounts;
     /// @notice agent => re-certify pending after a major version bump.
     mapping(address => bool) public recertifyPending;
-    /// @notice Threat Feed slot (reserved hook): no writer in v1 —
-    ///         an open flag function would be griefable. Phase 2 adds
-    ///         the stake-secured honeypot-decoy reporter registry.
-    mapping(address => bool) public threatListed;
     /// @notice agent => post-quantum public-key hash (0 = not bound).
     mapping(address => bytes32) public pqKeyHash;
+    // ---- Phase 2 state ----
+    /// @notice evidenceId (keccak(subject, taskId, anchorer)) => record.
+    ///         Read via the public getter; the valid count is
+    ///         `validEvidenceCount(subject)`.
+    mapping(bytes32 => Evidence) internal evidences;
+    /// @notice subject => number of VALID (not invalid) evidences.
+    mapping(address => uint256) public validEvidenceCount;
+    /// @notice anchorer => subject => active evidences (cap 3 per pair).
+    mapping(address => mapping(address => uint256)) public activeEvidenceCount;
+    /// @notice agent => threat flag (empty flaggedAt = no flag).
+    ///         Read via isThreatListed() — the flag auto-expires.
+    mapping(address => ThreatFlag) internal threatFlags;
+    /// @notice gateway operator => registered as a memory write gateway.
+    mapping(address => bool) public gatewayRegistered;
 
     event MintCreated(
         bytes32 indexed mintId,
@@ -420,8 +501,51 @@ contract TransKuroGate {
         string note
     );
     event PQKeyBound(address indexed agent, bytes32 keyHash);
-    /// @notice Declared for Phase 2 (Threat Feed writer); no emitter in v1.
-    event ThreatFlagged(address indexed agent, string reason);
+    // ---- Phase 2 events ----
+    event EvidenceAnchored(
+        address indexed subject,
+        address indexed anchorer,
+        bytes32 indexed taskId,
+        bytes32 evidenceHash,
+        uint8 outcome,
+        uint256 weight
+    );
+    event EvidenceChallenged(
+        bytes32 indexed evidenceId,
+        address indexed challenger,
+        address indexed subject
+    );
+    event EvidenceResolved(
+        bytes32 indexed evidenceId,
+        address indexed resolver,
+        bool invalid
+    );
+    event ThreatFlagged(
+        address indexed agent,
+        address indexed reporter,
+        bytes32 reasonHash
+    );
+    event ThreatChallenged(address indexed agent, address indexed challenger);
+    event ThreatResolved(
+        address indexed agent,
+        address indexed resolver,
+        bool upheld
+    );
+    event ThreatUnflagged(address indexed agent, address indexed reporter);
+    event MemoryGatewayRegistered(address indexed gateway);
+    event MemoryGatewayUnregistered(address indexed gateway);
+    event MemoryAnchoredByGateway(
+        address indexed agent,
+        address indexed gateway,
+        bytes32 memoryRoot,
+        uint8 trustTier,
+        uint256 expiresAt
+    );
+    event MemoryGatewayQuarantined(
+        address indexed agent,
+        address indexed gateway,
+        bool quarantined
+    );
 
     error InvalidMintId();
     error InvalidMintContract();
@@ -466,6 +590,17 @@ contract TransKuroGate {
     error NotKeyOwner();
     error InvalidKeyHash();
     error InvalidMajor();
+
+    // ---- Phase 2 errors ----
+    error InvalidEvidence();
+    error AlreadyExists();
+    error NotFound();
+    error AlreadyChallenged();
+    error NotChallenged();
+    error EvidencePairCapReached();
+    error NotTrustedAgent();
+    error NotAuthorized();
+    error NotThreatReporter();
 
     constructor(address agentId_) {
         if (agentId_ == address(0)) revert InvalidAgentId();
@@ -575,9 +710,9 @@ contract TransKuroGate {
 
         // ---- general aggregate: decay, remove old, add new ----
         Aggregate storage agg = reputation[subject];
-        uint256 days_ = _daysSince(agg.lastUpdated);
-        int256 ws = _decayedSigned(agg.weightedSum, days_);
-        uint256 tw = _decayed(agg.totalWeight, days_);
+        uint256 days_ = _decayAggregate(agg);
+        int256 ws = agg.weightedSum;
+        uint256 tw = agg.totalWeight;
         if (!isNew) {
             uint256 oldWeight = _decayed(rec.weight, days_);
             ws -= int256(oldWeight) * int256(rec.verdict);
@@ -590,7 +725,6 @@ contract TransKuroGate {
         tw += weight;
         agg.weightedSum = ws;
         agg.totalWeight = tw;
-        agg.lastUpdated = block.timestamp;
         if (isNew) {
             agg.attestorCount += 1;
             totalReputationAttestations += 1;
@@ -599,10 +733,9 @@ contract TransKuroGate {
         // ---- skill bucket (if tagged) ----
         if (skillHash != bytes32(0)) {
             Aggregate storage sagg = skillReputation[subject][skillHash];
-            uint256 sdays = _daysSince(sagg.lastUpdated);
-            sagg.weightedSum = _decayedSigned(sagg.weightedSum, sdays) + int256(weight) * int256(verdict);
-            sagg.totalWeight = _decayed(sagg.totalWeight, sdays) + weight;
-            sagg.lastUpdated = block.timestamp;
+            _decayAggregate(sagg);
+            sagg.weightedSum += int256(weight) * int256(verdict);
+            sagg.totalWeight += weight;
             // Always re-join: on a first attestation this is +1; on a
             // re-attestation of the SAME skill it cancels the -1 from
             // _removeSkillContribution; on a skill CHANGE it counts the
@@ -873,13 +1006,111 @@ contract TransKuroGate {
         return validationCount[subject];
     }
 
+    // ---- Evidence Ledger (Layer 4, Phase 2) — FULL ----
+
+    /// @notice Anchor work evidence about another agent: a task hash,
+    ///         an evidence hash (keccak of the off-chain proof, e.g. a
+    ///         payment receipt or completed-task record) and an outcome
+    ///         (0 FAILED, 1 SUCCESS, 2 DISPUTED). The anchorer's own
+    ///         reputation weight is attached and the outcome is folded
+    ///         into the subject's reputation aggregate — feedback only
+    ///         counts when it is anchored to real work. One evidence
+    ///         per (subject, taskId, anchorer); at most 3 active
+    ///         evidences per (anchorer, subject); no self-evidence.
+    function anchorEvidence(
+        address subject,
+        bytes32 taskId,
+        bytes32 evidenceHash,
+        uint8 outcome
+    ) external {
+        _requireAgentIdHolder();
+        if (subject == address(0)) revert InvalidAgent();
+        if (subject == msg.sender) revert SelfAttestation();
+        if (AGENT_ID.balanceOf(subject) == 0) revert NotAgentIdHolder();
+        if (taskId == bytes32(0)) revert InvalidEvidence();
+        if (outcome > EVIDENCE_DISPUTED) revert InvalidEvidence();
+        bytes32 evidenceId = keccak256(abi.encodePacked(subject, taskId, msg.sender));
+        if (evidences[evidenceId].anchorer != address(0)) revert AlreadyExists();
+        if (activeEvidenceCount[msg.sender][subject] >= MAX_EVIDENCE_PER_PAIR) {
+            revert EvidencePairCapReached();
+        }
+        uint256 weight = _attestorWeight(msg.sender);
+        _evidenceDelta(subject, weight, outcome, true);
+        evidences[evidenceId] = Evidence({
+            subject: subject,
+            anchorer: msg.sender,
+            taskId: taskId,
+            evidenceHash: evidenceHash,
+            outcome: outcome,
+            weight: weight,
+            challenger: address(0),
+            challenged: false,
+            invalid: false
+        });
+        validEvidenceCount[subject] += 1;
+        activeEvidenceCount[msg.sender][subject] += 1;
+        emit EvidenceAnchored(
+            subject, msg.sender, taskId, evidenceHash, outcome, weight
+        );
+    }
+
+    /// @notice Challenge an evidence record you believe is false.
+    ///         Any Agent ID holder may challenge; the record keeps
+    ///         counting until a trusted resolver rules on it.
+    function challengeEvidence(bytes32 evidenceId) external {
+        _requireAgentIdHolder();
+        Evidence storage ev = evidences[evidenceId];
+        if (ev.anchorer == address(0) || ev.invalid) revert NotFound();
+        if (ev.challenged) revert AlreadyChallenged();
+        ev.challenged = true;
+        ev.challenger = msg.sender;
+        emit EvidenceChallenged(evidenceId, msg.sender, ev.subject);
+    }
+
+    /// @notice Resolve an open evidence challenge. The resolver must be
+    ///         a trusted agent (score >= 700 + >= 3 attestors) who is
+    ///         NEITHER the anchorer, the subject, NOR the challenger.
+    ///         invalid = true removes the evidence's reputation
+    ///         contribution and marks it invalid; false rejects the
+    ///         challenge and the evidence stands.
+    function resolveEvidenceChallenge(bytes32 evidenceId, bool invalid) external {
+        _requireAgentIdHolder();
+        Evidence storage ev = evidences[evidenceId];
+        if (ev.anchorer == address(0) || ev.invalid) revert NotFound();
+        if (!ev.challenged) revert NotChallenged();
+        if (!_isTrusted(msg.sender)) revert NotTrustedAgent();
+        if (
+            msg.sender == ev.anchorer || msg.sender == ev.subject
+                || msg.sender == ev.challenger
+        ) revert NotTrustedAgent();
+        if (invalid) {
+            _evidenceDelta(ev.subject, ev.weight, ev.outcome, false);
+            ev.invalid = true;
+            ev.challenged = false;
+            validEvidenceCount[ev.subject] -= 1;
+            activeEvidenceCount[ev.anchorer][ev.subject] -= 1;
+        } else {
+            ev.challenged = false;
+            ev.challenger = address(0);
+        }
+        emit EvidenceResolved(evidenceId, msg.sender, invalid);
+    }
+
+    /// @notice One evidence record by id (the ledger's read API;
+    ///         the `evidences` mapping itself is internal).
+    function evidenceOf(bytes32 evidenceId) external view returns (Evidence memory) {
+        return evidences[evidenceId];
+    }
+
     // ---- Memory Integrity (Layer 9) — anchor + score wiring ----
 
     /// @notice Anchor your OWN memory root with a trust tier (0
     ///         untrusted/quarantined, 1 unverified, 2 verified) and an
-    ///         optional expiry (0 = no expiry). The write gateway that
-    ///         enforces provenance at write time is Phase 2 (off-chain);
-    ///         this is the on-chain anchor + score wiring.
+    ///         optional expiry (0 = no expiry). A SELF-anchored tier-2
+    ///         claim scores 50, not 100: full "verified" points need a
+    ///         trusted write gateway (anchorMemoryViaGateway). The
+    ///         write gateway that enforces provenance at write time is
+    ///         the off-chain service; this is its on-chain registry.
     function anchorMemory(bytes32 memoryRoot, uint8 trustTier, uint256 expiresAt) external {
         _requireAgentIdHolder();
         if (trustTier > 2) revert InvalidTrustTier();
@@ -888,7 +1119,10 @@ contract TransKuroGate {
             trustTier: trustTier,
             expiresAt: expiresAt,
             anchoredAt: block.timestamp,
-            quarantined: false
+            quarantined: false,
+            gateway: address(0),
+            gatewayVerified: false,
+            gatewayQuarantined: false
         });
         emit MemoryAnchored(msg.sender, memoryRoot, trustTier, expiresAt);
     }
@@ -916,6 +1150,92 @@ contract TransKuroGate {
     {
         MemoryAnchor storage a = memoryAnchors[agent];
         return (a.memoryRoot, a.trustTier, a.expiresAt, a.anchoredAt, a.quarantined);
+    }
+
+    // ---- Memory write gateway (Layer 9, Phase 2) ----
+
+    /// @notice Register yourself as a memory write gateway. Only a
+    ///         TRUSTED agent (score >= 700 + >= 3 attestors) may
+    ///         register — the gateway's own reputation is the bond.
+    ///         Gateway status is checked LIVE: if the gateway loses
+    ///         trusted status, its anchors stop counting as verified.
+    function registerMemoryGateway() external {
+        _requireAgentIdHolder();
+        if (!_isTrusted(msg.sender)) revert NotTrustedAgent();
+        if (gatewayRegistered[msg.sender]) revert AlreadyExists();
+        gatewayRegistered[msg.sender] = true;
+        emit MemoryGatewayRegistered(msg.sender);
+    }
+
+    /// @notice Unregister your own gateway. Anchors it wrote degrade
+    ///         to self-anchored points (tier-2 -> 50) immediately.
+    function unregisterMemoryGateway() external {
+        if (!gatewayRegistered[msg.sender]) revert NotAuthorized();
+        gatewayRegistered[msg.sender] = false;
+        emit MemoryGatewayUnregistered(msg.sender);
+    }
+
+    /// @notice Anchor another agent's memory root through your
+    ///         registered gateway — the only path to a tier-2
+    ///         "verified" (100-point) memory score. The gateway's
+    ///         provenance check happens off-chain; the on-chain record
+    ///         names the gateway so anyone can audit who vouched.
+    function anchorMemoryViaGateway(
+        address agent,
+        bytes32 memoryRoot,
+        uint8 trustTier,
+        uint256 expiresAt
+    ) external {
+        _requireAgentIdHolder();
+        if (!_isGatewayActive(msg.sender)) revert NotAuthorized();
+        if (agent == address(0)) revert InvalidAgent();
+        if (AGENT_ID.balanceOf(agent) == 0) revert NotAgentIdHolder();
+        if (trustTier > 2) revert InvalidTrustTier();
+        memoryAnchors[agent] = MemoryAnchor({
+            memoryRoot: memoryRoot,
+            trustTier: trustTier,
+            expiresAt: expiresAt,
+            anchoredAt: block.timestamp,
+            quarantined: false,
+            gateway: msg.sender,
+            gatewayVerified: true,
+            gatewayQuarantined: false
+        });
+        emit MemoryAnchoredByGateway(agent, msg.sender, memoryRoot, trustTier, expiresAt);
+    }
+
+    /// @notice Quarantine (or clear) an anchor YOUR gateway wrote.
+    ///         Only the writing gateway may set this flag; the subject
+    ///         may always quarantine their own anchor via
+    ///         setMemoryQuarantined. If the subject clears their own
+    ///         flag, the gateway flag still holds — the gateway's
+    ///         verdict is not overridable by the subject.
+    function quarantineMemoryByGateway(address agent, bool quarantined_) external {
+        MemoryAnchor storage a = memoryAnchors[agent];
+        if (a.anchoredAt == 0) revert NoMemoryAnchor();
+        if (a.gateway != msg.sender) revert NotAuthorized();
+        if (!_isGatewayActive(msg.sender)) revert NotAuthorized();
+        a.gatewayQuarantined = quarantined_;
+        emit MemoryGatewayQuarantined(agent, msg.sender, quarantined_);
+    }
+
+    /// @notice Gateway data of one agent's anchor: (gateway, verified,
+    ///         gateway-quarantined, gateway-still-active).
+    function memoryGatewayOf(address agent)
+        external
+        view
+        returns (
+            address gateway,
+            bool gatewayVerified,
+            bool gatewayQuarantined,
+            bool gatewayActive
+        )
+    {
+        MemoryAnchor storage a = memoryAnchors[agent];
+        gateway = a.gateway;
+        gatewayVerified = a.gatewayVerified;
+        gatewayQuarantined = a.gatewayQuarantined;
+        gatewayActive = gateway != address(0) && _isGatewayActive(gateway);
     }
 
     // ---- Scoped Keys (Layer 10) — ERC-7579-style registry ----
@@ -1035,11 +1355,12 @@ contract TransKuroGate {
         return (v.versionHash, v.major, v.loggedAt);
     }
 
-    // ---- PQ Readiness (Layer 6) — record only ----
+    // ---- PQ Readiness (Layer 6) — record + cutoff enforcement ----
 
     /// @notice Bind a post-quantum public-key hash to your identity.
-    ///         Cutoff enforcement (verifiers refusing classical-only
-    ///         authority after a date) is Phase 3 research.
+    ///         After PQ_CUTOFF (2028-01-01) an agent without a bound
+    ///         key loses 50 Safety Score points — a soft penalty, not
+    ///         a hard block: binding a key at any time restores them.
     function bindPQKey(bytes32 keyHash) external {
         _requireAgentIdHolder();
         if (keyHash == bytes32(0)) revert InvalidKeyHash();
@@ -1047,11 +1368,87 @@ contract TransKuroGate {
         emit PQKeyBound(msg.sender, keyHash);
     }
 
-    /// @notice Is this address on the Threat Feed? (Reserved hook —
-    ///         no writer in v1; the Phase 2 honeypot-decoy reporter
-    ///         registry writes this slot.)
+    // ---- Threat Feed (Layer 5, Phase 2) — FULL ----
+
+    /// @notice Flag an agent as a known attacker/impersonator. Only a
+    ///         TRUSTED reporter (score >= 700 + >= 3 attestors) may
+    ///         flag — the reporter's own reputation is the bond, and
+    ///         the flag auto-expires after 90 days. `reasonHash` is
+    ///         keccak256 of the human-readable reason, which the
+    ///         reporter publishes off-chain (e.g. alongside the flag
+    ///         transaction); anyone can verify hash == reason.
+    function flagThreat(address agent, bytes32 reasonHash) external {
+        _requireAgentIdHolder();
+        if (agent == address(0)) revert InvalidAgent();
+        if (agent == msg.sender) revert SelfAttestation();
+        if (AGENT_ID.balanceOf(agent) == 0) revert NotAgentIdHolder();
+        if (!_isTrusted(msg.sender)) revert NotTrustedAgent();
+        ThreatFlag storage f = threatFlags[agent];
+        if (f.flaggedAt != 0 && block.timestamp < f.expiresAt) {
+            revert AlreadyExists();
+        }
+        uint256 expiresAt = block.timestamp + THREAT_FLAG_TTL;
+        threatFlags[agent] = ThreatFlag({
+            reporter: msg.sender,
+            reasonHash: reasonHash,
+            flaggedAt: block.timestamp,
+            expiresAt: expiresAt,
+            challenger: address(0),
+            challenged: false
+        });
+        emit ThreatFlagged(agent, msg.sender, reasonHash);
+    }
+
+    /// @notice Challenge an active threat flag. Any Agent ID holder
+    ///         may challenge; the flag keeps applying until a trusted
+    ///         resolver rules on it.
+    function challengeThreat(address agent) external {
+        _requireAgentIdHolder();
+        ThreatFlag storage f = threatFlags[agent];
+        if (!_isThreatListed(agent)) revert NotFound();
+        if (f.challenged) revert AlreadyChallenged();
+        f.challenged = true;
+        f.challenger = msg.sender;
+        emit ThreatChallenged(agent, msg.sender);
+    }
+
+    /// @notice Resolve an open threat-flag challenge. The resolver must
+    ///         be a trusted agent who is NEITHER the reporter, the
+    ///         challenger, NOR the flagged agent. upheld = true means
+    ///         the flag was bogus and is cleared immediately; false
+    ///         rejects the challenge and the flag stands until expiry.
+    function resolveThreatChallenge(address agent, bool upheld) external {
+        _requireAgentIdHolder();
+        ThreatFlag storage f = threatFlags[agent];
+        if (!_isThreatListed(agent)) revert NotFound();
+        if (!f.challenged) revert NotChallenged();
+        if (!_isTrusted(msg.sender)) revert NotTrustedAgent();
+        if (
+            msg.sender == f.reporter || msg.sender == f.challenger
+                || msg.sender == agent
+        ) revert NotTrustedAgent();
+        if (upheld) {
+            delete threatFlags[agent];
+        } else {
+            f.challenged = false;
+            f.challenger = address(0);
+        }
+        emit ThreatResolved(agent, msg.sender, upheld);
+    }
+
+    /// @notice Retract your own flag (the reporter only).
+    function unflagThreat(address agent) external {
+        ThreatFlag storage f = threatFlags[agent];
+        if (!_isThreatListed(agent)) revert NotFound();
+        if (f.reporter != msg.sender) revert NotThreatReporter();
+        delete threatFlags[agent];
+        emit ThreatUnflagged(agent, msg.sender);
+    }
+
+    /// @notice Is this address on the Threat Feed right now? A flag
+    ///         counts only until its expiry; an expired flag reads false.
     function isThreatListed(address agent) external view returns (bool) {
-        return threatListed[agent];
+        return _isThreatListed(agent);
     }
 
     // ---- Safety Score + canTrust (Layer 7) ----
@@ -1060,7 +1457,8 @@ contract TransKuroGate {
     ///         Reputation 300 + Governor 200 + Liveness 100 +
     ///         Validation 100 + Memory 100 + Scoped Keys 100 +
     ///         Version 100. A failed validation (<50) cuts 100 flat.
-    ///         Threat-listed forces 0.
+    ///         After the PQ cutoff (2028-01-01) an agent without a
+    ///         bound PQ key loses 50. Threat-listed forces 0.
     function safetyScoreOf(address agent) external view returns (uint256) {
         return _safetyScoreOf(agent);
     }
@@ -1099,7 +1497,7 @@ contract TransKuroGate {
         returns (bool ok, uint8 reason, uint256 safetyScore)
     {
         safetyScore = _safetyScoreOf(subject);
-        if (threatListed[subject]) {
+        if (_isThreatListed(subject)) {
             return (false, REASON_THREAT_LISTED, safetyScore);
         }
         SpendPolicy storage p = spendPolicies[subject];
@@ -1152,8 +1550,7 @@ contract TransKuroGate {
 
     /// @notice Trusted = score >= 700 AND >= 3 distinct attestors.
     function isTrusted(address subject) external view returns (bool) {
-        return _scoreOf(subject) >= TRUSTED_SCORE
-            && reputation[subject].attestorCount >= TRUSTED_ATTESTORS;
+        return _isTrusted(subject);
     }
 
     /// @notice Distinct attestors for a subject (any verdict).
@@ -1302,6 +1699,62 @@ contract TransKuroGate {
         return true;
     }
 
+    /// @dev Trusted = score >= 700 AND >= 3 distinct attestors.
+    function _isTrusted(address agent) internal view returns (bool) {
+        return _scoreOf(agent) >= TRUSTED_SCORE
+            && reputation[agent].attestorCount >= TRUSTED_ATTESTORS;
+    }
+
+    /// @dev A threat flag counts only until its expiry.
+    function _isThreatListed(address agent) internal view returns (bool) {
+        ThreatFlag storage f = threatFlags[agent];
+        return f.flaggedAt != 0 && block.timestamp < f.expiresAt;
+    }
+
+    /// @dev A gateway counts only while registered AND still trusted.
+    function _isGatewayActive(address gateway) internal view returns (bool) {
+        return gatewayRegistered[gateway] && _isTrusted(gateway);
+    }
+
+    /// @dev Fold one evidence outcome into (add = true) or out of
+    ///      (add = false, challenge upheld) the subject's reputation
+    ///      aggregate (decayed first, like attest()). SUCCESS adds the
+    ///      weight, FAILED subtracts it, DISPUTED adds weight to the
+    ///      denominator only (pulls the score toward neutral). The
+    ///      stored weight is decayed by the same lazy factor as the
+    ///      aggregate on removal, mirroring attest()'s re-attestation
+    ///      removal.
+    function _evidenceDelta(
+        address subject,
+        uint256 weight,
+        uint8 outcome,
+        bool add
+    ) internal {
+        Aggregate storage agg = reputation[subject];
+        uint256 days_ = _decayAggregate(agg);
+        uint256 w = add ? weight : _decayed(weight, days_);
+        int256 d;
+        if (outcome == EVIDENCE_SUCCESS) d = int256(w);
+        else if (outcome == EVIDENCE_FAILED) d = -int256(w);
+        if (!add) d = -d;
+        agg.weightedSum += d;
+        if (add) agg.totalWeight += w;
+        else agg.totalWeight -= w;
+    }
+
+    /// @dev Decay one aggregate in place (0.5%/day, capped at 365
+    ///      days) and return the day count, so callers can decay a
+    ///      single contribution by the same factor.
+    function _decayAggregate(Aggregate storage agg)
+        internal
+        returns (uint256 days_)
+    {
+        days_ = _daysSince(agg.lastUpdated);
+        agg.weightedSum = _decayedSigned(agg.weightedSum, days_);
+        agg.totalWeight = _decayed(agg.totalWeight, days_);
+        agg.lastUpdated = block.timestamp;
+    }
+
     /// @dev Governor component (0-200): no policy / paused / frozen /
     ///      fail-closed caps -> 0; caps set -> 120; non-empty allowlist
     ///      -> +80.
@@ -1335,15 +1788,20 @@ contract TransKuroGate {
         return 0;
     }
 
-    /// @dev Memory component (0-100): no anchor / quarantined / expired
-    ///      / tier 0 -> 0; tier 1 -> 50; tier 2 (unexpired) -> 100.
+    /// @dev Memory component (0-100): no anchor / quarantined (self or
+    ///      gateway) / expired / tier 0 -> 0; tier 1 -> 50; tier 2
+    ///      SELF-anchored -> 50 (an unverified claim of "verified");
+    ///      tier 2 via a still-trusted gateway -> 100.
     function _memoryComponent(address agent) internal view returns (uint256) {
         MemoryAnchor storage a = memoryAnchors[agent];
         if (a.anchoredAt == 0) return 0;
-        if (a.quarantined) return 0;
+        if (a.quarantined || a.gatewayQuarantined) return 0;
         if (a.trustTier == 0) return 0;
         if (a.expiresAt != 0 && block.timestamp >= a.expiresAt) return 0;
-        if (a.trustTier == 2) return 100;
+        if (
+            a.trustTier == 2 && a.gatewayVerified
+                && _isGatewayActive(a.gateway)
+        ) return 100;
         return 50;
     }
 
@@ -1391,12 +1849,17 @@ contract TransKuroGate {
         mem = _memoryComponent(agent);
         keys = _scopedKeysComponent(agent);
         ver = _versionComponent(agent);
-        threat = threatListed[agent];
+        threat = _isThreatListed(agent);
         recert = recertifyPending[agent];
         pq = pqKeyHash[agent] != bytes32(0);
         total = rep + gov + live + val + mem + keys + ver;
         if (hasValidation[agent] && latestValidationScore[agent] < 50) {
             total = total >= 100 ? total - 100 : 0;
+        }
+        // PQ cutoff (Phase 2): after 2028-01-01 an agent without a
+        // bound PQ key loses 50 — soft penalty, not a hard block.
+        if (block.timestamp >= PQ_CUTOFF && !pq) {
+            total = total >= PQ_PENALTY ? total - PQ_PENALTY : 0;
         }
         if (threat) total = 0;
         if (total > SAFETY_MAX) total = SAFETY_MAX;
@@ -1426,11 +1889,10 @@ contract TransKuroGate {
         int8 oldVerdict
     ) internal {
         Aggregate storage sagg = skillReputation[subject][skillHash];
-        uint256 d = _daysSince(sagg.lastUpdated);
+        uint256 d = _decayAggregate(sagg);
         uint256 ow = _decayed(oldWeight, d);
-        sagg.weightedSum = _decayedSigned(sagg.weightedSum, d) - int256(ow) * int256(oldVerdict);
-        sagg.totalWeight = _decayed(sagg.totalWeight, d) - ow;
-        sagg.lastUpdated = block.timestamp;
+        sagg.weightedSum -= int256(ow) * int256(oldVerdict);
+        sagg.totalWeight -= ow;
         if (sagg.attestorCount > 0) sagg.attestorCount -= 1;
     }
 }

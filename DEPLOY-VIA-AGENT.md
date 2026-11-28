@@ -6,7 +6,7 @@ Safety Passport, 11 lapis, 28 Nov 2026) BELUM di-preview — preview baru
 WAJIB dibuat saat execute.** Tidak butuh private key siapa pun. Yang masih
 kurang HANYA top-up gas + konfirmasi Bos untuk execute (Safety Rails:
 konfirmasi signing pertama tiap sesi). **PERHATIAN: deploy v2 jauh lebih
-besar (runtime 21.631 byte) — top-up lama ~0,0003 BNB SUDAH TIDAK CUKUP;
+besar (runtime 22.173 byte, Phase 2) — top-up lama ~0,0003 BNB SUDAH TIDAK CUKUP;
 lihat § Biaya gas.**
 
 ## Kenapa bisa
@@ -27,7 +27,7 @@ lihat § Biaya gas.**
   `0x60b9262456de011f7d15a54cdd8c48baaa8b022f`, ABI-encoded). Regenerasi:
   `python3 prepare_deploy_calldata.py` (di folder ini; butuh `forge build`
   dulu). Script ini mencetak `inputData` lengkap + alamat prediksi.
-- **Alamat kontrak prediksi (CREATE2): `0x687f19f39d179630f87a8e5d85cf676b60bf5d84`**
+- **Alamat kontrak prediksi (CREATE2, Phase 2): `0x87628219c201871c82cb27c8a04d99561d1cf036`**
   — dihitung 28 Nov 2026 dari factory + salt v2 + keccak(initCode) TransKuroGate
   v2 (init bytes 21.862). Alamat LAMA `0x2da541b975a73d2feb95284d6e61a3bb4e362a23`
   adalah AttestGate v1 (nama lama sebelum rename 28 Nov 2026, reputasi saja) dan SUDAH TIDAK BERLAKU.
@@ -43,7 +43,7 @@ lihat § Biaya gas.**
   `riskBehaviors: []` — BERSIH. Preview TIDAK broadcast, TIDAK spend gas.
 
 ## Biaya gas (terukur 28 Nov 2026: deploy langsung 4.771.834 gas di Foundry;
-runtime 21.631 byte < batas EIP-170 24.576 byte; gas live 2026-11-19:
+runtime 22.173 byte < batas EIP-170 24.576 byte; gas live 2026-11-19:
 eth_gasPrice 0,05 gwei; baw low 0,0897 / medium 0,124 / high 0,308 gwei)
 - Deploy langsung 4.771.834 gas (naik dari 1.747.315 — lapisan Safety
   Passport); via factory ~4,9 jt gas (overhead ~100k).
@@ -62,7 +62,7 @@ eth_gasPrice 0,05 gwei; baw low 0,0897 / medium 0,124 / high 0,308 gwei)
 3. Bos konfirmasi execute (Safety Rails) → `baw contract-call execute
    --requestId <id-baru> --json` → ambil `data.txHash`.
 4. Tunggu receipt 0x1 → baca alamat kontrak dari receipt → cocokkan dengan
-   alamat prediksi (`0x687f19f39d179630f87a8e5d85cf676b60bf5d84`) → verifikasi
+   alamat prediksi (`0x87628219c201871c82cb27c8a04d99561d1cf036`) → verifikasi
    source di BscScan (constructor arg = alamat Agent ID) → isi
    `NEXT_PUBLIC_TRANSKUROGATE_ADDRESS` + deploy block di frontend.
 5. M4: uji claim + attestasi + skor reputasi + paspor (governor, heartbeat,
