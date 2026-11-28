@@ -64,6 +64,6 @@ eth_gasPrice 0,05 gwei; baw low 0,0897 / medium 0,124 / high 0,308 gwei)
 4. Tunggu receipt 0x1 → baca alamat kontrak dari receipt → cocokkan dengan
    alamat prediksi (`0x687f19f39d179630f87a8e5d85cf676b60bf5d84`) → verifikasi
    source di BscScan (constructor arg = alamat Agent ID) → isi
-   `NEXT_PUBLIC_ATTESTGATE_ADDRESS` + deploy block di frontend.
+   `NEXT_PUBLIC_TRANSKUROGATE_ADDRESS` + deploy block di frontend.
 5. M4: uji claim + attestasi + skor reputasi + paspor (governor, heartbeat,
    validasi) end-to-end.

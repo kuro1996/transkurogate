@@ -115,8 +115,8 @@ Frontend di GitHub Pages (repo `kuro1996/transkurogate-web`, branch `gh-pages`).
 Set environment variables, lalu rebuild + redeploy:
 
 ```
-NEXT_PUBLIC_ATTESTGATE_ADDRESS=0x<alamat kontrak hasil deploy>
-NEXT_PUBLIC_ATTESTGATE_DEPLOY_BLOCK=<nomor blok deploy>
+NEXT_PUBLIC_TRANSKUROGATE_ADDRESS=0x<alamat kontrak hasil deploy>
+NEXT_PUBLIC_TRANSKUROGATE_DEPLOY_BLOCK=<nomor blok deploy>
 NEXT_PUBLIC_BSC_RPC=https://bsc-dataseed.binance.org
 ```
 
